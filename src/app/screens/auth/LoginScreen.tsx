@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { Mail, Lock, Eye, EyeOff, ShieldAlert } from "lucide-react";
+import { googleSignInAvailable } from "../../services/features";
 import { GoogleLogin, type CredentialResponse } from "@react-oauth/google";
 import { authAPI } from "../../services/api";
 import { localAuthService } from "../../services/authLocal";
@@ -22,7 +23,7 @@ export function LoginScreen() {
   useEffect(() => {
     // If quick auth is set up AND session is still valid → go directly to quick login
     if (localAuthService.isQuickAuthEnabled()) {
-      if (localAuthService.isSessionValid()) {
+      if (authAPI.isAuthenticated() && localAuthService.isSessionValid()) {
         navigate("/quick-login", { replace: true });
         return;
       }
@@ -52,7 +53,7 @@ export function LoginScreen() {
     }
 
     if (localAuthService.isQuickAuthEnabled()) {
-      navigate("/quick-login");
+      navigate("/dashboard");
     } else {
       navigate("/quick-auth-setup");
     }
@@ -239,17 +240,7 @@ export function LoginScreen() {
               {loading ? "Signing In..." : "Sign In"}
             </button>
 
-            {/* Quick login shortcut (if setup done but session expired) */}
-            {sessionExpiredNotice && (
-              <button
-                onClick={() => navigate("/quick-login?expired=true")}
-                className="w-full py-3.5 bg-[#D4A24C]/10 border border-[#D4A24C]/30 rounded-xl text-[#D4A24C] text-sm font-medium hover:border-[#D4A24C]/50 transition-all"
-              >
-                Use PIN / Biometric instead
-              </button>
-            )}
-
-            {import.meta.env.VITE_GOOGLE_CLIENT_ID && (
+            {googleSignInAvailable() && (
               <>
                 <div className="relative py-4">
                   <div className="absolute inset-0 flex items-center">

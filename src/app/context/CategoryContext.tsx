@@ -300,6 +300,7 @@ export const INITIAL_CATEGORIES: Cat[] = [
 // ─── Context Interface ──────────────────────────────────────────────────────────
 interface CategoryContextValue {
   categories: Cat[];
+  flushCategories: () => Promise<void>;
 
   // Category CRUD
   addCategory:    (cat: Omit<Cat, "id">) => string;
@@ -476,7 +477,7 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
     setVersion(v => v + 1);
   }, []);
 
-  const push = useCallback(async () => {
+  const push = useCallback(async (strict = false) => {
     try {
       await settingsAPI.update({
         [SERVER_KEY]: {
@@ -485,7 +486,8 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
           pinned: latest.current.pinnedIds,
         },
       });
-    } catch {
+    } catch (err) {
+      if (strict) throw err;
       // Offline / server asleep: local copy is newer, so the next load or edit pushes it.
     }
   }, []);
@@ -617,7 +619,10 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
 
   return (
     <CategoryContext.Provider value={{
-      categories,
+      categories, flushCategories: async () => {
+        const remote = parseRemote(await settingsAPI.getAll());
+        if (!remote || dirtyAt.current > remote.updatedAt) await push(true);
+      },
       addCategory, updateCategory, deleteCategory,
       addSubcategory, updateSubcategory, deleteSubcategory,
       pinnedIds, togglePin,

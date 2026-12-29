@@ -1,3 +1,4 @@
+import { localAuthService } from "./authLocal";
 // API Configuration — reads from env for production (Render static site)
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.nidhiflow.in";
 const USE_MOCK_API = false; // Use real backend API
@@ -227,6 +228,7 @@ async function apiCall<T>(
     ) {
       localStorage.removeItem("authToken");
       localStorage.removeItem("user");
+      localAuthService.lock();
       if (!window.location.pathname.startsWith("/login")) {
         window.location.assign("/login");
       }
@@ -259,6 +261,11 @@ export const authAPI = {
     if (response.token && response.user) {
       localStorage.setItem("authToken", response.token);
       localStorage.setItem("user", JSON.stringify(response.user));
+      if (response.user?.email) {
+        localAuthService.saveSessionEmail(response.user.email);
+        localAuthService.updateLastActivity();
+        localAuthService.markUnlocked();
+      }
     }
 
     return response;
@@ -279,6 +286,11 @@ export const authAPI = {
     if (response.token) {
       localStorage.setItem("authToken", response.token);
       localStorage.setItem("user", JSON.stringify(response.user));
+      if (response.user?.email) {
+        localAuthService.saveSessionEmail(response.user.email);
+        localAuthService.updateLastActivity();
+        localAuthService.markUnlocked();
+      }
     }
     
     return response;
@@ -295,6 +307,11 @@ export const authAPI = {
     if (response.token && response.user) {
       localStorage.setItem("authToken", response.token);
       localStorage.setItem("user", JSON.stringify(response.user));
+      if (response.user?.email) {
+        localAuthService.saveSessionEmail(response.user.email);
+        localAuthService.updateLastActivity();
+        localAuthService.markUnlocked();
+      }
     }
 
     return response;
@@ -310,6 +327,11 @@ export const authAPI = {
     if (response.token) {
       localStorage.setItem("authToken", response.token);
       localStorage.setItem("user", JSON.stringify(response.user));
+      if (response.user?.email) {
+        localAuthService.saveSessionEmail(response.user.email);
+        localAuthService.updateLastActivity();
+        localAuthService.markUnlocked();
+      }
     }
 
     return response;
@@ -328,6 +350,11 @@ export const authAPI = {
     if (response.token) {
       localStorage.setItem("authToken", response.token);
       localStorage.setItem("user", JSON.stringify(response.user));
+      if (response.user?.email) {
+        localAuthService.saveSessionEmail(response.user.email);
+        localAuthService.updateLastActivity();
+        localAuthService.markUnlocked();
+      }
     }
 
     return response;
@@ -411,11 +438,17 @@ export const authAPI = {
   logout: () => {
     localStorage.removeItem("authToken");
     localStorage.removeItem("user");
+    localAuthService.clearAll();
   },
 
   // Check if user is authenticated
   isAuthenticated: () => {
-    return !!localStorage.getItem("authToken");
+    const token = localStorage.getItem("authToken");
+    if (!token) return false;
+    try {
+      const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      return typeof payload.exp === "number" && payload.exp * 1000 > Date.now();
+    } catch { return false; }
   },
 
   // Get current user from localStorage
@@ -451,6 +484,8 @@ export const transactionsAPI = {
   create: async (data: any) => apiCall<any>("/api/transactions", { method: "POST", body: JSON.stringify(data) }),
   update: async (id: string, data: any) => apiCall<any>(`/api/transactions/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   delete: async (id: string) => apiCall<{ message: string }>(`/api/transactions/${id}`, { method: "DELETE" }),
+  setRecurringStatus: async (id: string, status: "active" | "paused") => apiCall<any>(`/api/transactions/${id}/recurrence`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  stopRecurring: async (id: string) => apiCall<{ message: string }>(`/api/transactions/${id}/recurrence`, { method: "DELETE" }),
   getRecurring: async () => apiCall<any[]>("/api/transactions/recurring", { method: "GET" }),
 };
 
@@ -533,6 +568,7 @@ export const statsAPI = {
 
 // ─── SETTINGS API ─────────────────────────────────────────────────────────────
 export const settingsAPI = {
+  backup: async () => apiCall<any>("/api/settings/backup", { method: "GET" }),
   getAll: async () => apiCall<any>("/api/settings", { method: "GET" }),
   update: async (data: any) => apiCall<any>("/api/settings", { method: "POST", body: JSON.stringify(data) }),
   restore: async (data: any) => apiCall<any>("/api/settings/restore", { method: "POST", body: JSON.stringify(data) }),

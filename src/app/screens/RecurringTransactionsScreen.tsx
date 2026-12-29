@@ -19,6 +19,8 @@ interface RecurringTransaction {
   categoryId: string | null;
   subcategoryId: string | null;
   accountId: string;
+  accountName: string;
+  toAccountName: string | null;
   toAccountId: string | null;
   note: string;
   title: string | null;
@@ -60,27 +62,30 @@ export function RecurringTransactionsScreen() {
       const data = await transactionsAPI.getRecurring();
       setRecurring(data.map((t: any) => ({
         id: t.id,
-        type: t.type,
+        type: t.type === "savings" ? "expense" : t.type,
         amount: parseFloat(t.amount),
         categoryId: t.category_id,
-        subcategoryId: null,
+        subcategoryId: t.subcategory_id || null,
         accountId: t.account_id,
-        toAccountId: null,
+        toAccountId: t.to_account_id || null,
+        accountName: t.account_name || "Unknown account",
+        toAccountName: t.to_account_name || null,
         note: t.note || "",
         title: t.title || null,
         frequency: t.repeat_frequency || "monthly",
         interval: t.repeat_interval || 1,
         startDate: t.date,
-        nextDueDate: t.next_due_date || t.date,
-        endType: t.repeat_end_type || "never",
+        nextDueDate: t.next_due_date || null,
+        endType: t.repeat_end_type === "date" ? "on_date" : t.repeat_end_type || "never",
         endDate: t.repeat_end_date || null,
         endCount: t.repeat_occurrences_total || null,
         occurrenceCount: t.repeat_occurrences_current || 0,
-        status: "active",
+        status: t.status || "active",
         createdAt: t.date,
       })));
     } catch (error) {
       console.error("Failed to load recurring transactions:", error);
+      toast.error("Could not load recurring schedules.");
     }
   };
 
@@ -92,72 +97,34 @@ export function RecurringTransactionsScreen() {
     return "monthly";
   };
 
-  const handleTogglePause = (id: string) => {
+  const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
+  const handleTogglePause = async (id: string) => {
+    const rec = recurring.find(r => r.id === id);
+    if (!rec || !["active", "paused"].includes(rec.status) || busyIds.has(id)) return;
+    setBusyIds(prev => new Set(prev).add(id));
     try {
-      const updated = recurring.map(r =>
-        r.id === id
-          ? { ...r, status: r.status === "active" ? "paused" : "active" as any }
-          : r
-      );
-      setRecurring(updated);
-      toast.success("Transaction status updated");
+      await transactionsAPI.setRecurringStatus(id, rec.status === "active" ? "paused" : "active");
+      await loadRecurring();
+      toast.success("Schedule updated");
     } catch (error) {
-      console.error("Failed to toggle pause:", error);
-    }
+      toast.error(error instanceof Error ? error.message : "Failed to update schedule");
+    } finally { setBusyIds(prev => { const next = new Set(prev); next.delete(id); return next; }); }
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm("Stop future occurrences? Previously posted transactions will remain in the ledger.")) return;
     try {
-      await transactionsAPI.delete(id);
-      setRecurring(recurring.filter(r => r.id !== id));
-      toast.success("Recurring transaction deleted");
-    } catch (error) {
-      console.error("Failed to delete:", error);
-      toast.error("Failed to delete");
-    }
+      await transactionsAPI.stopRecurring(id);
+      setRecurring(prev => prev.filter(r => r.id !== id));
+      toast.success("Recurring schedule stopped");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Failed to stop schedule"); }
   };
 
+  // The backend scheduler is the sole source of truth. Never recalculate dates in a loop on the UI.
   const getNextOccurrence = (rec: RecurringTransaction) => {
-    const start = new Date(rec.startDate);
-    const now = new Date();
-    let next = new Date(start);
-
-    // Calculate next occurrence based on frequency
-    const occurrences = rec.occurrenceCount;
-    switch (rec.frequency) {
-      case "daily":
-        next.setDate(start.getDate() + occurrences);
-        break;
-      case "weekly":
-        next.setDate(start.getDate() + (occurrences * 7));
-        break;
-      case "monthly":
-        next.setMonth(start.getMonth() + occurrences);
-        break;
-      case "quarterly":
-        next.setMonth(start.getMonth() + (occurrences * 3));
-        break;
-      case "half-yearly":
-        next.setMonth(start.getMonth() + (occurrences * 6));
-        break;
-      case "yearly":
-        next.setFullYear(start.getFullYear() + occurrences);
-        break;
-    }
-
-    // If next occurrence is in the past, calculate the actual next one
-    while (next < now) {
-      switch (rec.frequency) {
-        case "daily": next.setDate(next.getDate() + 1); break;
-        case "weekly": next.setDate(next.getDate() + 7); break;
-        case "monthly": next.setMonth(next.getMonth() + 1); break;
-        case "quarterly": next.setMonth(next.getMonth() + 3); break;
-        case "half-yearly": next.setMonth(next.getMonth() + 6); break;
-        case "yearly": next.setFullYear(next.getFullYear() + 1); break;
-      }
-    }
-
-    return next;
+    if (!rec.nextDueDate) return null;
+    const date = new Date(rec.nextDueDate);
+    return Number.isFinite(date.getTime()) ? date : null;
   };
 
   const formatFrequency = (freq: string, interval: number = 1) => {
@@ -193,7 +160,7 @@ export function RecurringTransactionsScreen() {
       return `Until ${MONTHS_SHORT[end.getMonth()]} ${end.getFullYear()}`;
     }
     if (rec.endType === 'after_n') {
-      return `${rec.occurrenceCount}/${rec.endCount} times`;
+      return `${rec.occurrenceCount + 1}/${rec.endCount} times`;
     }
     return '';
   };
@@ -350,7 +317,7 @@ export function RecurringTransactionsScreen() {
               <AnimatePresence mode="popLayout">
                 {filtered.map((rec, i) => {
                   const cat = rec.categoryId ? getCatById(rec.categoryId) : null;
-                  const acc = ACCOUNTS.find(a => a.id === rec.accountId);
+
                   const nextOccurrence = rec.status === "active" ? getNextOccurrence(rec) : null;
                   const statusColor = getStatusColor(rec.status);
                   const typeColor = getTypeColor(rec.type);
@@ -405,7 +372,7 @@ export function RecurringTransactionsScreen() {
                           <div className="flex items-center gap-2">
                             <Repeat className="w-3.5 h-3.5 text-ink/35" />
                             <span className="text-ink/65" style={{fontSize:12}}>
-                              {formatFrequency(rec.frequency)} • {getRepeatText(rec)}
+                              {formatFrequency(rec.frequency, rec.interval)} • {getRepeatText(rec)}
                             </span>
                           </div>
                           <div className="flex items-center gap-2">
@@ -414,11 +381,11 @@ export function RecurringTransactionsScreen() {
                               {getEndText(rec)}
                             </span>
                           </div>
-                          {acc && (
+                          {rec.accountName && (
                             <div className="flex items-center gap-2">
-                              <acc.icon className="w-3.5 h-3.5 text-ink/65" />
+                              <Landmark className="w-3.5 h-3.5 text-ink/65" />
                               <span className="text-ink/65" style={{fontSize:12}}>
-                                From {acc.name}
+                                {rec.type === "income" ? "To" : "From"} {rec.accountName}{rec.toAccountName ? ` → ${rec.toAccountName}` : ""}
                               </span>
                             </div>
                           )}
@@ -436,6 +403,7 @@ export function RecurringTransactionsScreen() {
                         <div className="flex gap-2">
                           <motion.button whileTap={{scale:0.95}}
                             onClick={() => handleTogglePause(rec.id)}
+                            disabled={busyIds.has(rec.id) || !["active", "paused"].includes(rec.status)}
                             className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl"
                             style={{background:"rgba(255,183,3,0.12)", border:"1px solid rgba(255,183,3,0.25)"}}>
                             {rec.status === "active" ? (

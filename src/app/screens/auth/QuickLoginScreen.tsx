@@ -164,7 +164,7 @@ export function QuickLoginScreen() {
 
   useEffect(() => {
     // Redirect if quick auth not set up
-    if (!localAuthService.isQuickAuthEnabled()) {
+    if (!authAPI.isAuthenticated() || !localAuthService.isSessionValid() || !localAuthService.isQuickAuthEnabled()) {
       navigate("/login", { replace: true });
       return;
     }
@@ -197,7 +197,9 @@ export function QuickLoginScreen() {
   };
 
   const handleSuccess = useCallback(() => {
+    if (!authAPI.isAuthenticated() || !localAuthService.isSessionValid()) { navigate("/login", { replace: true }); return; }
     localAuthService.updateLastActivity();
+    localAuthService.markUnlocked();
     localAuthService.resetMPINAttempts();
     setAuthState("mpin-success");
     setTimeout(() => navigate("/dashboard"), 600);

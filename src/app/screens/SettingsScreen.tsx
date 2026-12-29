@@ -9,6 +9,7 @@ import { localAuthService } from "../services/authLocal";
 import { exportTransactionsPDF } from "../utils/pdf";
 import { CouponSuccessModal } from "../components/CouponSuccessModal";
 import { LegalLinks } from "../components/LegalLinks";
+import { DateRangePicker } from "../components/DateRangePicker";
 
 export function SettingsScreen() {
   const navigate = useNavigate();
@@ -17,6 +18,12 @@ export function SettingsScreen() {
     return saved !== "light"; // default to dark
   });
   const [currency, setCurrency] = useState("INR");
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [showExportRange, setShowExportRange] = useState(false);
   const [weekStart, setWeekStart] = useState("Sunday");
   const [dashboardRefresh, setDashboardRefresh] = useState(() => {
     const saved = localStorage.getItem("finly-dashboard-refresh");
@@ -55,6 +62,10 @@ export function SettingsScreen() {
   const [isAutoBackupLoading, setIsAutoBackupLoading] = useState(false);
 
   useEffect(() => {
+    settingsAPI.getAll().then(data => {
+      const day = Number(data?.startDayOfWeek);
+      if ([0,1,6].includes(day)) setWeekStart(day === 1 ? "Monday" : day === 6 ? "Saturday" : "Sunday");
+    }).catch(() => {});
     autoBackupAPI.getStatus().then(res => setIsAutoBackupConnected(!!res?.connected)).catch(() => {});
 
     // Handle the redirect back from Google's consent screen (?gdrive=connected|error)
@@ -181,23 +192,7 @@ export function SettingsScreen() {
       setIsBackingUp(true);
       toast.loading("Preparing backup data...");
 
-      const [transactions, accounts, categories, budgets, goals] = await Promise.all([
-        transactionsAPI.getAll({}),
-        accountsAPI.getAll(),
-        categoriesAPI.getAll(),
-        budgetsAPI.get(),
-        savingsGoalsAPI.getAll()
-      ]);
-
-      const backupData = {
-        version: "1.0.0",
-        timestamp: new Date().toISOString(),
-        transactions,
-        accounts,
-        categories,
-        budgets,
-        goals
-      };
+      const backupData = await settingsAPI.backup();
 
       toast.loading("Uploading backup to Google Drive...");
 
@@ -219,22 +214,7 @@ export function SettingsScreen() {
   const handleLocalBackupDownload = async () => {
     try {
       toast.loading("Preparing backup file...");
-      const [transactions, accounts, categories, budgets, goals] = await Promise.all([
-        transactionsAPI.getAll({}),
-        accountsAPI.getAll(),
-        categoriesAPI.getAll(),
-        budgetsAPI.get(),
-        savingsGoalsAPI.getAll()
-      ]);
-      const backupData = {
-        version: "1.0.0",
-        timestamp: new Date().toISOString(),
-        transactions,
-        accounts,
-        categories,
-        budgets,
-        goals
-      };
+      const backupData = await settingsAPI.backup();
       const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -444,11 +424,11 @@ export function SettingsScreen() {
     toast.success("Account deleted");
   };
 
-  const handleExportCSV = async () => {
+  const handleExportCSV = async (range?: { startDate: string; endDate: string }) => {
     try {
       toast.loading("Exporting data...");
       const [transactions, accounts, categories] = await Promise.all([
-        transactionsAPI.getAll({}),
+        transactionsAPI.getAll(range || {}),
         accountsAPI.getAll(),
         categoriesAPI.getAll(),
       ]);
@@ -472,14 +452,21 @@ export function SettingsScreen() {
       const accountNameById = new Map((accounts || []).map((a: any) => [a.id, a.name]));
       const categoryNameById = new Map((categories || []).map((c: any) => [c.id, c.name]));
       // Generate CSV
-      const headers = ["Date", "Type", "Amount", "Note", "Category", "Account"];
+      const cell = (value: unknown) => {
+        const text = String(value ?? "");
+        // Protect spreadsheet users from formula injection in editable notes/names.
+        const safe = /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+        return '"' + safe.replace(/"/g, '""') + '"';
+      };
+      const headers = ["Date", "Type", "Amount", "Note", "Category", "Account", "Destination account"];
       const rows = transactions.map((t: any) => [
-        String(t.date || "").substring(0, 10),
-        String(t.type || ""),
-        String(t.amount || "0"),
-        `"${String(t.note || t.description || "").replace(/"/g, '""')}"`,
-        `"${String(categoryNameById.get(t.category_id) || t.category_id || "").replace(/"/g, '""')}"`,
-        `"${String(accountNameById.get(t.account_id) || "").replace(/"/g, '""')}"`,
+        cell(t.date),
+        cell(t.type),
+        String(Number(t.amount || 0)),
+        cell(t.note || t.description || ""),
+        cell(categoryNameById.get(t.category_id) || t.category_id || ""),
+        cell(accountNameById.get(t.account_id) || ""),
+        cell(accountNameById.get(t.to_account_id) || ""),
       ]);
       const csv = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
       const blob = new Blob([csv], { type: "text/csv" });
@@ -566,7 +553,7 @@ export function SettingsScreen() {
     {
       title: "Data & Export",
       items: [
-        { icon: Download, label: "Export CSV", value: null, action: handleExportCSV },
+        { icon: Download, label: "Export CSV", value: null, action: () => { void handleExportCSV(); } },
         { icon: Download, label: "Export PDF", value: null, action: handleExportPDF },
       ],
     },
@@ -596,7 +583,7 @@ export function SettingsScreen() {
     {
       title: "Security",
       items: [
-        { icon: Key, label: "Change Password", value: null, action: () => toast.info("Password change coming soon") },
+        { icon: Key, label: "Change Password", value: null, action: () => { setOldPassword(""); setNewPassword(""); setConfirmPassword(""); setShowPasswordModal(true); } },
       ],
     },
   ];
@@ -733,13 +720,17 @@ export function SettingsScreen() {
       <div className="bg-[var(--surface)] rounded-2xl p-5 border border-[var(--divider)]">
         <h3 className="text-ink font-semibold mb-3">Export Data</h3>
         <div className="space-y-2">
-          <button onClick={handleExportCSV} className="w-full py-3 bg-[var(--bg-deep)] border border-[var(--divider)] rounded-xl text-ink text-sm font-medium hover:border-[#D4A24C]/30">
+          <button onClick={() => { void handleExportCSV(); }} className="w-full py-3 bg-[var(--bg-deep)] border border-[var(--divider)] rounded-xl text-ink text-sm font-medium hover:border-[#D4A24C]/30">
             Export All Data (CSV)
           </button>
-          <button onClick={handleExportCSV} className="w-full py-3 bg-[var(--bg-deep)] border border-[var(--divider)] rounded-xl text-ink text-sm font-medium hover:border-[#D4A24C]/30">
+          <button onClick={() => {
+            const end = new Date(); end.setHours(23,59,59,999);
+            const start = new Date(end); start.setDate(start.getDate() - 29); start.setHours(0,0,0,0);
+            void handleExportCSV({ startDate: start.toISOString(), endDate: end.toISOString() });
+          }} className="w-full py-3 bg-[var(--bg-deep)] border border-[var(--divider)] rounded-xl text-ink text-sm font-medium hover:border-[#D4A24C]/30">
             Export Last 30 Days
           </button>
-          <button onClick={() => toast.info("Custom range export coming soon")} className="w-full py-3 bg-[var(--bg-deep)] border border-[var(--divider)] rounded-xl text-ink text-sm font-medium hover:border-[#D4A24C]/30">
+          <button onClick={() => setShowExportRange(true)} className="w-full py-3 bg-[var(--bg-deep)] border border-[var(--divider)] rounded-xl text-ink text-sm font-medium hover:border-[#D4A24C]/30">
             Export Custom Range
           </button>
         </div>
@@ -804,6 +795,35 @@ export function SettingsScreen() {
         </div>
       )}
 
+      {showExportRange && <DateRangePicker startDate={null} endDate={null} onClose={() => setShowExportRange(false)} onSelect={(start,end) => {
+        const first = new Date(start); first.setHours(0,0,0,0);
+        const last = new Date(end); last.setHours(23,59,59,999);
+        void handleExportCSV({ startDate: first.toISOString(), endDate: last.toISOString() });
+      }} />}
+      {showPasswordModal && <div className="fixed inset-0 z-50 flex items-center justify-center px-5">
+        <div className="absolute inset-0 bg-black/60" onClick={() => !changingPassword && setShowPasswordModal(false)} />
+        <form className="relative max-w-sm w-full bg-[var(--surface)] rounded-2xl p-6 space-y-3 border border-[var(--divider)]" onSubmit={async e => {
+          e.preventDefault();
+          if (changingPassword) return;
+          if (newPassword.length < 6 || newPassword !== confirmPassword || newPassword === oldPassword) {
+            toast.error("Use at least six characters, a different password, and matching confirmation."); return;
+          }
+          setChangingPassword(true);
+          try {
+            await authAPI.updatePassword({ currentPassword: oldPassword, newPassword });
+            toast.success("Password changed. Please sign in again.");
+            setShowPasswordModal(false); authAPI.logout(); navigate("/login", { replace: true });
+          } catch (error) { toast.error(error instanceof Error ? error.message : "Could not change password"); }
+          finally { setChangingPassword(false); }
+        }}>
+          <h2 className="font-bold text-lg text-ink">Change password</h2>
+          <label className="block text-sm text-ink">Current password<input required type="password" autoComplete="current-password" value={oldPassword} onChange={e => setOldPassword(e.target.value)} className="w-full mt-1 p-3 rounded-lg bg-[var(--bg-deep)]" /></label>
+          <label className="block text-sm text-ink">New password<input required type="password" autoComplete="new-password" minLength={6} value={newPassword} onChange={e => setNewPassword(e.target.value)} className="w-full mt-1 p-3 rounded-lg bg-[var(--bg-deep)]" /></label>
+          <label className="block text-sm text-ink">Confirm new password<input required type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className="w-full mt-1 p-3 rounded-lg bg-[var(--bg-deep)]" /></label>
+          <button type="submit" disabled={changingPassword} className="w-full py-3 bg-[#D4A24C] rounded-xl text-black font-semibold">{changingPassword ? "Updating…" : "Update password"}</button>
+          <button type="button" disabled={changingPassword} onClick={() => setShowPasswordModal(false)} className="w-full py-2 text-ink">Cancel</button>
+        </form>
+      </div>}
       {/* Currency Selection Modal */}
       {showCurrencyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-5">
@@ -814,7 +834,7 @@ export function SettingsScreen() {
               {["INR (₹)", "USD ($)", "EUR (€)", "GBP (£)", "JPY (¥)"].map(c => {
                 const code = c.split(" ")[0];
                 return (
-                  <button key={c} onClick={() => { setCurrency(code); setShowCurrencyModal(false); toast.success(`Currency set to ${code}`); }}
+                  <button key={c} onClick={() => { if (code !== "INR") { toast.info("Finly currently tracks all balances in INR; currency conversion is not available."); return; } setCurrency(code); setShowCurrencyModal(false); }}
                     className="w-full text-left px-4 py-3 rounded-xl transition-colors hover:bg-ink/5"
                     style={{
                       background: currency === code ? "rgba(212,162,76,0.15)" : "transparent",
@@ -843,7 +863,7 @@ export function SettingsScreen() {
             <h2 className="text-lg font-bold text-ink mb-4">Week Starts On</h2>
             <div className="space-y-2">
               {["Sunday", "Monday", "Saturday"].map(day => (
-                <button key={day} onClick={() => { setWeekStart(day); setShowWeekModal(false); toast.success(`Week starts on ${day}`); }}
+                <button key={day} onClick={() => { void settingsAPI.update({ startDayOfWeek: day === "Monday" ? 1 : day === "Saturday" ? 6 : 0 }).then(() => { setWeekStart(day); setShowWeekModal(false); toast.success(`Week starts on ${day}`); }).catch(() => toast.error("Could not save preference")); }}
                   className="w-full text-left px-4 py-3 rounded-xl transition-colors hover:bg-ink/5"
                   style={{
                     background: weekStart === day ? "rgba(212,162,76,0.15)" : "transparent",

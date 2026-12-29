@@ -30,11 +30,17 @@ export function RootRedirect() {
 
     const isAuthed = authAPI.isAuthenticated();
 
+    if (isAuthed && !localAuthService.isSessionValid()) {
+      localAuthService.lock();
+      navigate("/login", { replace: true });
+      return;
+    }
     if (isAuthed) {
       if (
         localAuthService.isQuickAuthEnabled() &&
         localAuthService.isSessionValid()
       ) {
+        localAuthService.lock();
         navigate("/quick-login", { replace: true });
       } else {
         navigate("/dashboard", { replace: true });

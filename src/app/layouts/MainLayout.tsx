@@ -1,12 +1,24 @@
-import { Outlet, useLocation, useNavigate } from "react-router";
+import { Outlet, Navigate, useLocation, useNavigate } from "react-router";
 import { ArrowLeft, Search, Bell, Plus, Home, FileText, BarChart3, Menu as MenuIcon, X } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { MoreSheet } from "../components/MoreSheet";
 import { CategoryProvider } from "../context/CategoryContext";
-import { statsAPI, adminAPI } from "../services/api";
+import { authAPI, statsAPI, adminAPI } from "../services/api";
+
+import { localAuthService } from "../services/authLocal";
 
 export function MainLayout() {
+  if (!authAPI.isAuthenticated()) return <Navigate to="/login" replace />;
+  if (!localAuthService.isSessionValid()) {
+    localAuthService.lock();
+    return <Navigate to="/login" replace />;
+  }
+  if (localAuthService.isQuickAuthEnabled() && !localAuthService.isUnlocked()) return <Navigate to="/quick-login" replace />;
+  return <AuthenticatedLayout />;
+}
+
+function AuthenticatedLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [showMore, setShowMore] = useState(false);
@@ -14,6 +26,26 @@ export function MainLayout() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notifRead, setNotifRead] = useState(true);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  // Do not let an open tab silently extend an expired inactivity window.
+  useEffect(() => {
+    const events = ["pointerdown", "keydown", "focus"] as const;
+    const check = () => {
+      if (!authAPI.isAuthenticated() || !localAuthService.isSessionValid()) {
+        localAuthService.lock();
+        navigate("/login", { replace: true });
+        return false;
+      }
+      return true;
+    };
+    const activity = () => { if (check()) localAuthService.updateLastActivity(); };
+    events.forEach(event => window.addEventListener(event, activity));
+    const timer = window.setInterval(check, 60_000);
+    return () => {
+      events.forEach(event => window.removeEventListener(event, activity));
+      window.clearInterval(timer);
+    };
+  }, [navigate]);
 
   // Scroll to top + track page visit on route change
   useEffect(() => {

@@ -113,9 +113,11 @@ export function QuickAuthSetupScreen() {
 
   const [visible, setVisible] = useState(false);
   useEffect(() => {
+    if (!authAPI.isAuthenticated() || !localAuthService.isSessionValid()) { navigate("/login", { replace: true }); return; }
+    if (localAuthService.isQuickAuthEnabled() && !localAuthService.isUnlocked()) { navigate("/quick-login", { replace: true }); return; }
     const t = setTimeout(() => setVisible(true), 50);
     return () => clearTimeout(t);
-  }, []);
+  }, [navigate]);
 
   const triggerShake = () => {
     setShake(true);
@@ -176,13 +178,13 @@ export function QuickAuthSetupScreen() {
   };
 
   const handleBiometricToggle = () => {
-    const next = !biometricEnabled;
-    setBiometricEnabled(next);
-    localAuthService.setBiometricEnabled(next);
+    setBiometricEnabled(false);
+    localAuthService.setBiometricEnabled(false);
   };
 
   const handleContinue = () => {
     localAuthService.updateLastActivity();
+    localAuthService.markUnlocked();
     const user = authAPI.getCurrentUser();
     if (user?.email) localAuthService.saveSessionEmail(user.email);
     setStep("success");
@@ -235,6 +237,8 @@ export function QuickAuthSetupScreen() {
             {/* Biometric Card */}
             <button
               onClick={handleBiometricToggle}
+              disabled
+              aria-disabled="true"
               className={`w-full p-5 rounded-2xl border text-left transition-all duration-300 ${
                 biometricEnabled
                   ? "bg-[#D4A24C]/10 border-[#D4A24C]/50 shadow-lg shadow-[#D4A24C]/10"
@@ -274,7 +278,7 @@ export function QuickAuthSetupScreen() {
                     </div>
                   </div>
                   <p className="text-ink/50 text-sm mt-0.5">
-                    Fingerprint or Face ID
+                    Unavailable on this version. Use MPIN instead.
                   </p>
                 </div>
               </div>
