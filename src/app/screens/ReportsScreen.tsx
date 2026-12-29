@@ -6,10 +6,11 @@ import {
   Calendar, CalendarDays, CalendarClock, Download
 } from "lucide-react";
 import { toast } from "sonner";
-import { statsAPI } from "../services/api";
+import { statsAPI, settingsAPI } from "../services/api";
 import { DateRangePicker } from "../components/DateRangePicker";
 import { useCategoryContext } from "../context/CategoryContext";
 import { exportReportPDF } from "../utils/pdf";
+import { getReportRange, moveReportDate } from "../utils/reportPeriods";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 type PeriodType = "daily" | "weekly" | "monthly" | "annual" | "custom";
@@ -464,8 +465,11 @@ export function ReportsScreen() {
   const { categories } = useCategoryContext();
   const [chartType, setChartType] = useState<ChartType>("expense");
   const [period, setPeriod]       = useState<PeriodType>("monthly");
-  const [month, setMonth]         = useState(new Date().getMonth()); // current month
-  const [year, setYear]           = useState(new Date().getFullYear());
+  const [anchor, setAnchor] = useState(() => new Date());
+  const [weekStart,setWeekStart] = useState(0);
+  useEffect(() => { settingsAPI.getAll().then(data => { const day=Number(data?.startDayOfWeek); if ([0,1,6].includes(day)) setWeekStart(day); }).catch(()=>{}); }, []);
+  const month = anchor.getMonth(), year = anchor.getFullYear();
+  const [loadError, setLoadError] = useState(false);
   const [selectedSeg, setSelectedSeg] = useState<string | null>(null);
   const [drillCat, setDrillCat]       = useState<CatData | null>(null);
   const [compareMode, setCompareMode] = useState(false);
@@ -480,52 +484,55 @@ export function ReportsScreen() {
   const [customEnd, setCustomEnd] = useState<Date | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  // Load data from API
+  // Each range uses its exact inclusive start/end and an equivalent previous period.
+  const range = getReportRange(period, anchor, customStart, customEnd, weekStart);
+  const startDate = range?.current.startDate, endDate = range?.current.endDate;
+  const prevStart = range?.previous.startDate, prevEnd = range?.previous.endDate;
   useEffect(() => {
-    const monthStr = `${year}-${String(month + 1).padStart(2, "0")}`;
-    const prevMonth = month === 0 ? 11 : month - 1;
-    const prevYear = month === 0 ? year - 1 : year;
-    const prevMonthStr = `${prevYear}-${String(prevMonth + 1).padStart(2, "0")}`;
-
-    setIsLoading(true);
+    let current = true;
+    if (!startDate || !endDate || !prevStart || !prevEnd) {
+      setExpenseData([]); setIncomeData([]); setCompareExpenseData([]); setCompareIncomeData([]);
+      setSummaryData({ income: 0, expense: 0 }); setIsLoading(false); return;
+    }
+    setIsLoading(true); setLoadError(false);
     Promise.all([
-      statsAPI.getCategoryBreakdown({ month: monthStr }),
-      statsAPI.getSummary({ month: monthStr }),
-      statsAPI.getCategoryBreakdown({ month: prevMonthStr }),
+      statsAPI.getCategoryBreakdown({ startDate, endDate }),
+      statsAPI.getSummary({ startDate, endDate }),
+      statsAPI.getCategoryBreakdown({ startDate: prevStart, endDate: prevEnd }),
     ]).then(([breakdown, summary, prevBreakdown]) => {
-      // breakdown is array: [{category_id, category_name, icon, color, total, type}]
-      const allCats = breakdown || [];
-      const totalExpense = allCats.filter((c: any) => c.type === 'expense').reduce((s: number, c: any) => s + parseFloat(c.total || 0), 0);
-      const totalIncome = allCats.filter((c: any) => c.type === 'income').reduce((s: number, c: any) => s + parseFloat(c.total || 0), 0);
+      if (!current) return;
+      const mapCats = (rows: any[], type: ChartType): CatData[] => {
+        const list = (rows || []).filter(c => c.type === type);
+        const total = list.reduce((n, c) => n + Number(c.total || 0), 0);
+        return list.map(c => {
+          const catObj = categories.find(cat => cat.id === c.category_id);
+          const amount = Number(c.total || 0);
+          return {
+            id: c.category_id || "uncategorized", name: catObj?.name || c.category_name || "Uncategorized",
+            emoji: catObj?.emoji || c.icon || "📦", icon: catObj?.icon, color: catObj?.color || c.color || "#D4A24C",
+            amount, percentage: total > 0 ? amount / total * 100 : 0, trend: 0,
+            subs: (c.subcategories || []).map((sub: any) => {
+              const meta = catObj?.subs.find(x => x.id === sub.subcategory_id);
+              const subAmount = Number(sub.total || 0);
+              return { id: sub.subcategory_id || "uncategorized", name: meta?.name || sub.name || "Uncategorized",
+                emoji: meta?.emoji || "📦", icon: meta?.icon, color: catObj?.color || c.color || "#D4A24C",
+                amount: subAmount, percentage: amount > 0 ? subAmount / amount * 100 : 0 };
+            }),
+          };
+        });
+      };
+      setExpenseData(mapCats(breakdown, "expense")); setIncomeData(mapCats(breakdown, "income"));
+      setCompareExpenseData(mapCats(prevBreakdown, "expense")); setCompareIncomeData(mapCats(prevBreakdown, "income"));
+      setSummaryData({ income: Number(summary?.income || 0), expense: Number(summary?.expense || 0) });
+    }).catch(() => {
+      if (!current) return;
+      setLoadError(true); setExpenseData([]); setIncomeData([]); setCompareExpenseData([]); setCompareIncomeData([]);
+      setSummaryData({ income: 0, expense: 0 });
+    }).finally(() => { if (current) setIsLoading(false); });
+    return () => { current = false; };
+  }, [startDate, endDate, prevStart, prevEnd, categories]);
 
-      const allPrevCats = prevBreakdown || [];
-      const totalPrevExpense = allPrevCats.filter((c: any) => c.type === 'expense').reduce((s: number, c: any) => s + parseFloat(c.total || 0), 0);
-      const totalPrevIncome = allPrevCats.filter((c: any) => c.type === 'income').reduce((s: number, c: any) => s + parseFloat(c.total || 0), 0);
-
-      const mapCats = (cats: any[], total: number): CatData[] => cats.map((c: any) => {
-        const catObj = categories.find(cat => cat.id === (c.category_id || c.id));
-        return {
-          id: c.category_id || c.id,
-          name: catObj?.name || c.category_name || c.name || 'Unknown',
-          emoji: catObj?.emoji || c.icon || '📦',
-          icon: catObj?.icon,
-          color: catObj?.color || c.color || '#D4A24C',
-          amount: parseFloat(c.total || 0),
-          percentage: total > 0 ? (parseFloat(c.total || 0) / total) * 100 : 0,
-          trend: 0,
-          subs: [],
-        };
-      });
-
-      setExpenseData(mapCats(allCats.filter((c: any) => c.type === 'expense'), totalExpense));
-      setIncomeData(mapCats(allCats.filter((c: any) => c.type === 'income'), totalIncome));
-      setCompareExpenseData(mapCats(allPrevCats.filter((c: any) => c.type === 'expense'), totalPrevExpense));
-      setCompareIncomeData(mapCats(allPrevCats.filter((c: any) => c.type === 'income'), totalPrevIncome));
-      setSummaryData({ income: summary?.income || 0, expense: summary?.expense || 0 });
-    }).catch(console.error).finally(() => setIsLoading(false));
-  }, [month, year]);
-
-  const hasTransactions = expenseData.length > 0 || incomeData.length > 0;
+  const hasTransactions = !isLoading && (expenseData.length > 0 || incomeData.length > 0);
 
   // Current data based on type
   const mainData   = chartType === "expense" ? expenseData : incomeData;
@@ -538,16 +545,13 @@ export function ReportsScreen() {
   const totalExpense = summaryData.expense;
   const ratioPercent = totalIncome > 0 ? Math.round((totalExpense / totalIncome) * 100) : 0;
 
-  const prevPeriod = () => {
-    if (month === 0) { setMonth(11); setYear(y => y - 1); }
-    else setMonth(m => m - 1);
+  const shiftPeriod = (delta: number) => {
+    if (period === "custom") { setShowDatePicker(true); return; }
+    setAnchor(d => moveReportDate(period, d, delta));
     setSelectedSeg(null); setDrillCat(null);
   };
-  const nextPeriod = () => {
-    if (month === 11) { setMonth(0); setYear(y => y + 1); }
-    else setMonth(m => m + 1);
-    setSelectedSeg(null); setDrillCat(null);
-  };
+  const prevPeriod = () => shiftPeriod(-1);
+  const nextPeriod = () => shiftPeriod(1);
 
   const handleSegClick = (id: string) => {
     setSelectedSeg(prev => prev === id ? null : id);
@@ -565,19 +569,17 @@ export function ReportsScreen() {
     setSelectedSeg(null);
   };
 
-  const periodLabel =
-    period === "monthly" ? `${MONTHS[month]} ${year}` :
-    period === "annual"  ? `FY ${year}` :
-    period === "weekly"  ? `Week ${Math.ceil((new Date(year, month, 15).getDay() + 15) / 7)}, ${year}` :
-    period === "daily"   ? `${MONTHS[month]} 15, ${year}` :
-    "Custom Period";
+  const shortDate = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  const periodLabel = period === "monthly" ? `${MONTHS[month]} ${year}` :
+    period === "annual" ? String(year) : !range ? "Select date range" :
+    period === "daily" ? shortDate(range.first) : `${shortDate(range.first)} – ${shortDate(range.last)}`;
 
   const accentIncome  = "var(--income)";
   const accentExpense = "var(--expense)";
   const pieAccent     = chartType === "income" ? accentIncome : accentExpense;
 
   // Empty state (future: no data)
-  const isEmpty = displayData.length === 0;
+  const isEmpty = isLoading || displayData.length === 0;
 
   const handleExportPDF = () => {
     try {
@@ -731,9 +733,9 @@ export function ReportsScreen() {
             <BarChart2 className="w-10 h-10 text-[#D4A24C]" />
           </div>
           <div className="text-center">
-            <p className="text-ink font-bold mb-1" style={{ fontSize: 17 }}>No data available</p>
+            <p className="text-ink font-bold mb-1" style={{ fontSize: 17 }}>{isLoading ? "Loading reports…" : loadError ? "Could not load reports" : "No data available"}</p>
             <p className="text-ink/45" style={{ fontSize: 13, lineHeight: 1.5 }}>
-              Start adding income or expenses<br />to see your financial reports
+              {loadError ? "Check your connection and change the period to retry." : isLoading ? "Fetching transactions…" : "Start adding income or expenses to see your financial reports"}
             </p>
           </div>
         </div>
@@ -751,7 +753,7 @@ export function ReportsScreen() {
             style={{ background: compareMode ? "linear-gradient(135deg,rgba(212,162,76,0.12),rgba(212,162,76,0.06))" : "color-mix(in srgb, var(--ink) 4%, transparent)", border: compareMode ? "1px solid rgba(212,162,76,0.25)" : "1px solid var(--divider)", transition: "all 0.3s" }}>
             <div className="flex items-center gap-2.5">
               <BarChart2 className="w-4 h-4" style={{ color: compareMode ? "#D4A24C" : "color-mix(in srgb, var(--ink) 45%, transparent)" }} />
-              <p className="font-medium" style={{ fontSize: 13, color: compareMode ? "white" : "color-mix(in srgb, var(--ink) 65%, transparent)" }}>Compare with last month</p>
+              <p className="font-medium" style={{ fontSize: 13, color: compareMode ? "white" : "color-mix(in srgb, var(--ink) 65%, transparent)" }}>Compare with previous period</p>
             </div>
             <motion.button whileTap={{ scale: 0.9 }}
               onClick={() => setCompareMode(v => !v)}
@@ -779,13 +781,13 @@ export function ReportsScreen() {
             {/* Summary insight cards */}
             <div className="grid grid-cols-2 gap-2.5 mb-3">
               <div className="rounded-2xl px-4 py-3" style={{ background: "rgba(212,162,76,0.08)", border: "1px solid rgba(212,162,76,0.2)" }}>
-                <p style={{ fontSize: 10, fontWeight: 700, color: "color-mix(in srgb, var(--ink) 35%, transparent)", letterSpacing: "0.5px" }}>THIS MONTH</p>
+                <p style={{ fontSize: 10, fontWeight: 700, color: "color-mix(in srgb, var(--ink) 35%, transparent)", letterSpacing: "0.5px" }}>THIS PERIOD</p>
                 <p className="font-bold mt-1" style={{ fontSize: 17, color: "#D4A24C" }}>
                   {fmtFull(mainData.reduce((s, c) => s + c.amount, 0))}
                 </p>
               </div>
               <div className="rounded-2xl px-4 py-3" style={{ background: "color-mix(in srgb, var(--ink) 3%, transparent)", border: "1px solid var(--divider)" }}>
-                <p style={{ fontSize: 10, fontWeight: 700, color: "color-mix(in srgb, var(--ink) 35%, transparent)", letterSpacing: "0.5px" }}>LAST MONTH</p>
+                <p style={{ fontSize: 10, fontWeight: 700, color: "color-mix(in srgb, var(--ink) 35%, transparent)", letterSpacing: "0.5px" }}>PREVIOUS PERIOD</p>
                 <p className="font-bold mt-1" style={{ fontSize: 17, color: "color-mix(in srgb, var(--ink) 55%, transparent)" }}>
                   {fmtFull(compareData.reduce((s, c) => s + c.amount, 0))}
                 </p>

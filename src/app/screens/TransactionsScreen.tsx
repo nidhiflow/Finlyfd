@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from "react";
-import { transactionsAPI } from "../services/api";
+import { transactionsAPI, settingsAPI } from "../services/api";
+import { localDateKey, parseLocalDateKey } from "../utils/reportPeriods";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -77,7 +78,7 @@ function formatINR(n: number) {
 }
 
 function parseDateStr(d: string) {
-  const dt = new Date(d);
+  const dt = parseLocalDateKey(d);
   return {
     dayNum: dt.getDate().toString().padStart(2, "0"),
     dayName: DAYS[dt.getDay()],
@@ -101,7 +102,7 @@ function calcSummary(txs: Transaction[]) {
   const income = txs.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0);
   const expense = txs.filter(t => t.type === "expense").reduce((s, t) => s + Math.abs(t.amount), 0);
   const savings = txs.filter(t => t.type === "savings").reduce((s, t) => s + Math.abs(t.amount), 0);
-  return { income, expense, savings, balance: income - expense };
+  return { income, expense, savings, balance: income - expense - savings };
 }
 
 // ─── Mock Data ──────────────────────────────────────────────────────────────────
@@ -137,13 +138,13 @@ function groupByMonth(txs: Transaction[]): MonthGroup[] {
   const map = new Map<string, Transaction[]>();
   txs.forEach(tx => {
     if (!tx.date) return;
-    const d = new Date(tx.date);
+    const d = parseLocalDateKey(tx.date);
     const key = `${d.getFullYear()}-${d.getMonth().toString().padStart(2, "0")}`;
     const l = map.get(key) || []; l.push(tx); map.set(key, l);
   });
   const groups: MonthGroup[] = [];
   map.forEach((list, key) => {
-    const d = new Date(list[0].date);
+    const d = parseLocalDateKey(list[0].date);
     const s = calcSummary(list);
     groups.push({ key, monthLabel: MONTHS_FULL[d.getMonth()], year: d.getFullYear(), monthIdx: d.getMonth(), ...s, transactions: list });
   });
@@ -429,6 +430,8 @@ export function TransactionsScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [showFilter, setShowFilter] = useState(false);
   const [filters, setFilters] = useState<TxFilters>(DEFAULT_FILTERS);
+  const [weekStart,setWeekStart] = useState(0);
+  useEffect(() => { settingsAPI.getAll().then(data => { const day=Number(data?.startDayOfWeek); if ([0,1,6].includes(day)) setWeekStart(day); }).catch(()=>{}); }, []);
 
   // Load transactions from real API
   const loadTransactions = async () => {
@@ -448,14 +451,14 @@ export function TransactionsScreen() {
           : (t.account_name || "Account"),
         accountNames: [t.account_name, t.to_account_name].filter(Boolean),
         amount: parseFloat(t.amount),
-        date: t.date?.split("T")[0] || "",
+        date: localDateKey(t.date || ""),
         dateLabel: new Date(t.date).toLocaleDateString(),
         category: localCatName || t.category_name || "Uncategorized",
         subcategory: undefined,
         category_id: t.category_id,
         subcategory_id: t.subcategoryId || t.subcategory_id,
         type: t.type,
-        recurring: !!t.repeat_group_id,
+        recurring: !!(t.is_recurring || t.repeat_group_id),
         original: t
       };});
       setTransactions(mapped);
@@ -519,13 +522,13 @@ export function TransactionsScreen() {
     if (period === "Monthly") {
       return visibleTxs.filter(t => {
         if (!t.date) return false;
-        return new Date(t.date).getFullYear() === currentYear;
+        return parseLocalDateKey(t.date).getFullYear() === currentYear;
       });
     }
     // Daily, Calendar, Note: filter by current month/year
     return visibleTxs.filter(t => {
       if (!t.date) return false;
-      const d = new Date(t.date);
+      const d = parseLocalDateKey(t.date);
       const inMonth = d.getMonth() === currentMonth && d.getFullYear() === currentYear;
       if (period === "Note") {
         return inMonth && t.note && t.note.trim() !== "";
@@ -576,7 +579,7 @@ export function TransactionsScreen() {
 
   // Days in current month for inline calendar
   const daysInMonth = useMemo(() => new Date(currentYear, currentMonth + 1, 0).getDate(), [currentYear, currentMonth]);
-  const firstDayOfWeek = useMemo(() => new Date(currentYear, currentMonth, 1).getDay(), [currentYear, currentMonth]);
+  const firstDayOfWeek = useMemo(() => (new Date(currentYear, currentMonth, 1).getDay()-weekStart+7)%7, [currentYear, currentMonth, weekStart]);
 
   const getTransactionsForDay = useCallback((day: number) => {
     const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -786,7 +789,7 @@ export function TransactionsScreen() {
             <div className="rounded-[18px] p-4" style={{ background: "var(--surface)", border: "1px solid var(--divider)" }}>
               {/* Weekday Headers */}
               <div className="grid grid-cols-7 gap-2 mb-3">
-                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
+                {[...DAYS.slice(weekStart), ...DAYS.slice(0,weekStart)].map((day) => (
                   <div key={day} className="text-center text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ink-faint)" }}>
                     {day}
                   </div>

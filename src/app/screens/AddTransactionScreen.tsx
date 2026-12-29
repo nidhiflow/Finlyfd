@@ -779,6 +779,7 @@ export function AddTransactionScreen() {
   const [aiScanning, setAiScan] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [ACCOUNTS, setACCOUNTS] = useState<Acc[]>([]);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [recentNotes, setRecentNotes] = useState<string[]>([]);
@@ -832,7 +833,7 @@ export function AddTransactionScreen() {
     if (!id) return;
     transactionsAPI.getById(id)
       .then((tx) => {
-        if (tx.type) setTxType(String(tx.type).toLowerCase() as TxType);
+        if (tx.type) setTxType(tx.type === "savings" ? "expense" : String(tx.type).toLowerCase() as TxType);
         if (tx.amount) setAmount(String(tx.amount));
         if (tx.category_id) setCatId(tx.category_id);
         if (tx.subcategory_id || tx.subcategoryId) setSubId(tx.subcategory_id || tx.subcategoryId);
@@ -840,13 +841,14 @@ export function AddTransactionScreen() {
         if (tx.to_account_id) setToAccId(tx.to_account_id);
         if (tx.date) setDate(new Date(tx.date));
         if (tx.note) setNote(tx.note);
-        if (tx.repeat_group_id || tx.is_recurring) {
+        if (tx.is_recurring) {
           setRecurring(true);
           if ((tx as any).repeat_frequency) {
             setRecurFreq((tx as any).repeat_frequency);
             if ((tx as any).repeat_interval) setRecurInterval((tx as any).repeat_interval);
             if ((tx as any).repeat_day_of_month) setRecurDayOfMonth((tx as any).repeat_day_of_month);
-            if ((tx as any).repeat_end_type) setRecurEndType((tx as any).repeat_end_type);
+            if ((tx as any).repeat_end_type) setRecurEndType((tx as any).repeat_end_type === "date" ? "on_date" : (tx as any).repeat_end_type);
+            if ((tx as any).repeat_end_date) setRecurEndDate(new Date((tx as any).repeat_end_date));
             if ((tx as any).repeat_occurrences_total) setRecurOccurrences(String((tx as any).repeat_occurrences_total));
             if ((tx as any).auto_create !== undefined) setRecurAutoCreate((tx as any).auto_create);
             if ((tx as any).reminder_days_before) setRecurReminder((tx as any).reminder_days_before);
@@ -861,7 +863,7 @@ export function AddTransactionScreen() {
   }, [id]);
 
   // ─── Derive live category list from context ─────────────────────────────────
-  const { getCatsByType, addCategory, pinnedIds, togglePin } = useCategoryContext();
+  const { getCatsByType, addCategory, pinnedIds, togglePin, flushCategories } = useCategoryContext();
   // Pinned categories first; Array.sort is stable so the rest keep their order.
   const cats = [...getCatsByType(txType === "income" ? "income" : "expense")]
     .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
@@ -938,7 +940,10 @@ export function AddTransactionScreen() {
 
   const validate = () => {
     const e: Record<string, string> = {};
-    if (!amount || parseFloat(amount) <= 0) e.amount = "Please enter a valid amount";
+    if (!amount || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !/^\d+(?:\.\d{0,2})?$/.test(amount)) e.amount = "Please enter a positive amount (up to two decimal places)";
+    if (!accId) e.account = "Select an account";
+    if (recurring && recurEndType === "on_date" && (!recurEndDate || new Date(recurEndDate).setHours(23,59,59,999) < date.getTime())) e.repeat = "Select an end date on or after the transaction date";
+    if (recurring && recurEndType === "after_n" && (!Number.isInteger(Number(recurOccurrences)) || Number(recurOccurrences) < 1 || Number(recurOccurrences) > 10000)) e.repeat = "Enter a repeat count from 1 to 10000";
     if (txType !== "transfer") {
       if (!catId) e.cat = "Please select a category";
       else if (selectedCat?.subs.length && !subId) e.sub = "Please select a subcategory";
@@ -949,20 +954,23 @@ export function AddTransactionScreen() {
         e.cat = "Selected category doesn't match transaction type";
       }
     } else {
-      if (accId === toAccId) e.toAcc = "From and To accounts must be different";
+      if (!toAccId || accId === toAccId) e.toAcc = "From and To accounts must be different";
     }
     setErrors(e);
     return e;
   };
 
   const handleSave = async () => {
+    if (saving || saved) return;
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
       toast.error(Object.values(validationErrors)[0]);
       return;
     }
 
+    setSaving(true);
     try {
+      if (txType !== "transfer") await flushCategories();
       const payload = {
         type: txType,
         amount: parseFloat(amount),
@@ -978,6 +986,7 @@ export function AddTransactionScreen() {
         repeat_interval: recurring ? recurInterval : null,
         repeat_day_of_month: recurring ? recurDayOfMonth : null,
         repeat_end_type: recurring ? recurEndType : null,
+        repeat_end_date: recurring && recurEndType === "on_date" && recurEndDate ? new Date(new Date(recurEndDate).setHours(23,59,59,999)).toISOString() : null,
         repeat_occurrences_total: recurring && recurEndType === 'after_n' ? parseInt(recurOccurrences) || null : null,
         auto_create: recurring ? recurAutoCreate : true,
         reminder_days_before: recurring ? recurReminder : null
@@ -992,7 +1001,7 @@ export function AddTransactionScreen() {
     } catch (error) {
       console.error("Failed to save transaction:", error);
       toast.error((error as any)?.message || "Failed to save transaction");
-    }
+    } finally { setSaving(false); }
   };
 
   const handleAIScan = () => {
@@ -1492,15 +1501,17 @@ export function AddTransactionScreen() {
                       className="bg-transparent text-right font-semibold focus:outline-none"
                       style={{ fontSize: 13, color: typeAccent }}>
                       <option value="never">Never</option>
-                      <option value="date">On Date</option>
+                      <option value="on_date">On Date</option>
+                      <option value="after_n">After number of occurrences</option>
                     </select>
                   </div>
-                  {recurEndType === "date" && (
+                  {recurEndType === "on_date" && (
                     <button onClick={() => setShowRecurEndDate(true)}
                       className="w-full text-right mt-1" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
                       Selected: {recurEndDate ? fmtDate(recurEndDate) : "Not Set"}
                     </button>
                   )}
+                  {recurEndType === "after_n" && <input type="number" min="1" max="10000" value={recurOccurrences} onChange={e => setRecurOccurrences(e.target.value)} placeholder="Total occurrences including first" className="w-full rounded-lg bg-transparent border border-ink/10 p-2 text-ink" />}
                 </div>
               </div>
             </motion.div>
@@ -1512,10 +1523,11 @@ export function AddTransactionScreen() {
            <motion.button
               whileTap={{ scale: 0.97 }}
               onClick={handleSave}
+              disabled={saving || saved}
               className="w-full rounded-[16px] py-4 flex items-center justify-center gap-2 text-[15px] font-semibold"
               style={{ background: typeAccent, color: "#241310" }}>
               <Check className="w-[15px] h-[15px]" style={{ stroke: "#241310" }} strokeWidth={2.5} />
-              Save Transaction
+              {saving ? "Saving…" : "Save Transaction"}
            </motion.button>
         </div>
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import { User, Mail, Lock, Eye, EyeOff, Phone } from "lucide-react";
+import { googleSignInAvailable } from "../../services/features";
 import { GoogleLogin, type CredentialResponse } from "@react-oauth/google";
 import { authAPI } from "../../services/api";
 import { localAuthService } from "../../services/authLocal";
@@ -118,6 +119,7 @@ export function SignupScreen() {
 
     try {
       await authAPI.verifySignupOTP({ email, otp: otpCode });
+      localAuthService.updateLastActivity();
       navigate("/quick-auth-setup");   // ← go to quick-auth setup instead of dashboard
     } catch (err: any) {
       setError(err.message || "Invalid OTP. Please try again.");
@@ -266,7 +268,7 @@ export function SignupScreen() {
               {loading ? "Creating Account..." : "Create Account"}
             </button>
 
-            {import.meta.env.VITE_GOOGLE_CLIENT_ID && (
+            {googleSignInAvailable() && (
               <>
                 <div className="relative py-4">
                   <div className="absolute inset-0 flex items-center">

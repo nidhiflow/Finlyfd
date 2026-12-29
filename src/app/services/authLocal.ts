@@ -7,6 +7,7 @@
 
 const KEYS = {
   MPIN_HASH: "finly_mpin_hash",
+  MPIN_SALT: "finly_mpin_salt",
   MPIN_LENGTH: "finly_mpin_length",
   BIOMETRIC_ENABLED: "finly_biometric_enabled",
   LAST_ACTIVITY: "finly_last_activity",
@@ -23,23 +24,24 @@ const MAX_ATTEMPTS_BEFORE_LOCK = 3;
 /** 24 hours in milliseconds */
 const SESSION_DURATION_MS = 24 * 60 * 60 * 1000;
 
-/** Salt for PIN hashing — in a real app, use a per-user server-side salt */
-const SALT = "finly_local_salt_v1_2024";
-
-async function hashPin(pin: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(pin + SALT);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+// Local MPIN is a convenience lock, not a substitute for backend authentication.
+const LEGACY_SALT = "finly_local_salt_v1_2024";
+const UNLOCK_KEY = "finly_session_unlocked";
+const hex = (b: ArrayBuffer | Uint8Array) => Array.from((b instanceof Uint8Array ? b : new Uint8Array(b))).map(n => n.toString(16).padStart(2, "0")).join("");
+async function hashPin(pin: string, salt?: string): Promise<string> {
+  const enc = new TextEncoder();
+  if (!salt) return hex(await crypto.subtle.digest("SHA-256", enc.encode(pin + LEGACY_SALT)));
+  const key = await crypto.subtle.importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: enc.encode(salt), iterations: 600000, hash: "SHA-256" }, key, 256));
 }
 
 export const localAuthService = {
   // ─── MPIN ────────────────────────────────────────────────────────────────
 
   async setupMPIN(pin: string): Promise<void> {
-    const hash = await hashPin(pin);
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+    const hash = await hashPin(pin, salt);
+    localStorage.setItem(KEYS.MPIN_SALT, salt);
     localStorage.setItem(KEYS.MPIN_HASH, hash);
     localStorage.setItem(KEYS.MPIN_LENGTH, String(pin.length));
     localStorage.setItem(KEYS.QUICK_AUTH_ENABLED, "true");
@@ -48,8 +50,12 @@ export const localAuthService = {
   async verifyMPIN(pin: string): Promise<boolean> {
     const storedHash = localStorage.getItem(KEYS.MPIN_HASH);
     if (!storedHash) return false;
-    const hash = await hashPin(pin);
-    return hash === storedHash;
+    if (this.isMPINLocked()) return false;
+    const salt = localStorage.getItem(KEYS.MPIN_SALT) || undefined;
+    const hash = await hashPin(pin, salt);
+    if (hash !== storedHash) return false;
+    if (!salt) await this.setupMPIN(pin); // Upgrade legacy hashes after a valid PIN.
+    return true;
   },
 
   hasMPIN(): boolean {
@@ -62,6 +68,7 @@ export const localAuthService = {
 
   clearMPIN(): void {
     localStorage.removeItem(KEYS.MPIN_HASH);
+    localStorage.removeItem(KEYS.MPIN_SALT);
     localStorage.removeItem(KEYS.MPIN_LENGTH);
     this.resetMPINAttempts();
   },
@@ -107,25 +114,11 @@ export const localAuthService = {
 
   // ─── Biometric ───────────────────────────────────────────────────────────
 
-  setBiometricEnabled(enabled: boolean): void {
-    localStorage.setItem(KEYS.BIOMETRIC_ENABLED, enabled ? "true" : "false");
-  },
-
-  isBiometricEnabled(): boolean {
-    return localStorage.getItem(KEYS.BIOMETRIC_ENABLED) === "true";
-  },
-
-  /**
-   * Attempt biometric authentication using Web Authentication API.
-   * Falls back to a simulated flow in unsupported environments.
-   */
-  async authenticateWithBiometric(): Promise<boolean> {
-    // In a real React Native / Capacitor app, call native biometric API here.
-    // For web preview, we simulate a successful scan after a short delay.
-    return new Promise((resolve) => {
-      setTimeout(() => resolve(true), 1800);
-    });
-  },
+  // Fail closed on the web/TWA until a challenge-verified native credential
+  // integration is available. No simulated scan may unlock a financial app.
+  setBiometricEnabled(_enabled: boolean): void { localStorage.removeItem(KEYS.BIOMETRIC_ENABLED); },
+  isBiometricEnabled(): boolean { return false; },
+  async authenticateWithBiometric(): Promise<boolean> { return false; },
 
   // ─── Session ─────────────────────────────────────────────────────────────
 
@@ -137,7 +130,7 @@ export const localAuthService = {
     const raw = localStorage.getItem(KEYS.LAST_ACTIVITY);
     if (!raw) return false;
     const elapsed = Date.now() - parseInt(raw, 10);
-    return elapsed < SESSION_DURATION_MS;
+    return Number.isFinite(elapsed) && elapsed >= 0 && elapsed < SESSION_DURATION_MS;
   },
 
   getTimeSinceLastActivity(): string {
@@ -150,6 +143,12 @@ export const localAuthService = {
     return `${minutes}m ago`;
   },
 
+  markUnlocked(): void { sessionStorage.setItem(UNLOCK_KEY, this.getSessionEmail()); },
+  lock(): void { sessionStorage.removeItem(UNLOCK_KEY); },
+  isUnlocked(): boolean {
+    return !!this.getSessionEmail() && sessionStorage.getItem(UNLOCK_KEY) === this.getSessionEmail();
+  },
+
   // ─── Quick Auth ───────────────────────────────────────────────────────────
 
   isQuickAuthEnabled(): boolean {
@@ -160,6 +159,8 @@ export const localAuthService = {
   },
 
   saveSessionEmail(email: string): void {
+    const previous = this.getSessionEmail();
+    if (previous && previous.toLowerCase() !== email.toLowerCase()) this.clearAll();
     localStorage.setItem(KEYS.SESSION_EMAIL, email);
   },
 
@@ -171,6 +172,7 @@ export const localAuthService = {
 
   /** Call on full logout — removes all quick auth data */
   clearAll(): void {
+    this.lock();
     Object.values(KEYS).forEach((k) => localStorage.removeItem(k));
   },
 };

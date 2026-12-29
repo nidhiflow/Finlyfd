@@ -214,12 +214,12 @@ export function DashboardScreen() {
       setFinlyLabel(scoreData?.label || '');
       setAccountsList(accountsData || []);
       setRecentTransactions((txData || []).slice(0, 3));
-      setRecurringList((recurringData || []).slice(0, 3).map((t: any) => ({
+      setRecurringList((recurringData || []).filter((t: any) => t.status === "active" && t.next_due_date).sort((a: any,b: any) => String(a.next_due_date).localeCompare(String(b.next_due_date))).slice(0, 3).map((t: any) => ({
         ...t,
         categoryId: t.category_id,
-        startDate: t.date,
+        startDate: t.next_due_date,
         frequency: t.repeat_frequency || "monthly",
-        status: "active"
+        status: t.status
       })));
     } catch (error) {
       console.error("Failed to load dashboard data:", error);
@@ -334,7 +334,7 @@ export function DashboardScreen() {
               <ChevronRight className="w-3 h-3 cursor-pointer" onClick={nextMonth} />
             </div>
             
-            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">Total balance</p>
+            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">Balance for selected period</p>
             <p className="font-fraunces text-[var(--ink)] font-medium text-[42px] mb-5 tracking-[-0.01em]" style={{ fontVariantNumeric: "tabular-nums", lineHeight: "1.1" }}>
               <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{stats.balance.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
             </p>
@@ -492,7 +492,7 @@ export function DashboardScreen() {
           <div className="bg-[var(--surface)] rounded-[14px] px-4 py-3.5">
             <p className="text-[12px] text-[var(--ink-muted)] mb-1.5">Finly score</p>
             <p className="text-[19px] font-semibold text-[var(--ink)] m-0 tabular-nums">
-              {finlyScore} <span className="text-[11px] font-medium text-[var(--ink-muted)]">· {finlyScore >= 80 ? "Excellent" : "Good"}</span>
+              {finlyScore} <span className="text-[11px] font-medium text-[var(--ink-muted)]">· {finlyLabel || "Getting Started"}</span>
             </p>
           </div>
           <div className="bg-[var(--surface)] rounded-[14px] px-4 py-3.5">

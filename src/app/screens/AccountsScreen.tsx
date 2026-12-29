@@ -654,7 +654,7 @@ export function AccountsScreen() {
     if (isFree) {
       setShowUpgradeGate(true);
     } else {
-      toast.success("Connecting to secure banking APIs... Fetching transactions... Synced!");
+      toast.info("Live bank synchronization is not available. Add accounts and transactions manually.");
     }
   };
 
@@ -734,12 +734,12 @@ export function AccountsScreen() {
   const deleteAccount = async () => {
     if (!delTarget) return;
     try {
-      await accountsAPI.delete(delTarget.id, true); // force delete
+      await accountsAPI.delete(delTarget.id);
       toast.success("Account deleted");
       fetchAccounts();
     } catch (err) {
       console.error(err);
-      toast.error("Failed to delete account");
+      toast.error(err instanceof Error ? err.message : "Failed to delete account");
     }
     setDelTarget(null);
   };
