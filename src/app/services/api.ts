@@ -571,6 +571,7 @@ export interface MonthlyBalance {
   month: string; calendar: string; enabled: boolean; source: "month" | "automatic" | "default";
   canSetAutomatic: boolean; automatic: boolean; nextMonth: string;
   income: number; expense: number; savings: number; balance: number;
+  invested: number; withdrawn: number; legacyAllocated: number; liquidClosing: number;
   opening: number; newOpening: number; movement: number; closing: number;
   unallocatedDifference: number; displayBalance: number;
   accounts: {id:string;name:string;type:string;opening:number;newOpening:number;movement:number;closing:number}[];

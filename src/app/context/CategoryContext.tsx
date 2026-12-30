@@ -125,6 +125,7 @@ export const INITIAL_CATEGORIES: Cat[] = [
       {id:"iv9",  name:"Physical Gold",   emoji:"🪙", icon:Coins},
       {id:"iv10", name:"Real Estate",     emoji:"🏡", icon:Building2},
       {id:"iv11", name:"Stocks",          emoji:"📈", icon:TrendingUp},
+      {id:"iv12", name:"Investment fees", emoji:"🧾", icon:Receipt},
     ],
   },
   {
@@ -358,10 +359,11 @@ function loadPersistedCategories(): Cat[] {
 function attachIcons(parsed: Cat[]): Cat[] {
   return parsed.map(cat => {
     const base = INITIAL_CATEGORIES.find(c => c.id === cat.id);
+    const subs=cat.id==="invest"&&!cat.subs?.some(sub=>sub.id==="iv12")?[...(cat.subs||[]),{id:"iv12",name:"Investment fees",emoji:"🧾"}]:cat.subs||[];
     return {
       ...cat,
       icon: base?.icon,
-      subs: (cat.subs || []).map(sub => ({
+      subs: subs.map(sub => ({
         ...sub,
         icon: base?.subs.find(s => s.id === sub.id)?.icon,
       })),

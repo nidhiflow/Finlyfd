@@ -1,3 +1,4 @@
+import { COST_SUBCATEGORIES, isAllocationCategory } from '../services/cashFlow';
 import {AccountModal,loanPayload,type FormState} from "./AccountsScreen";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -738,6 +739,7 @@ export function AddTransactionScreen() {
   const [receiptTotal,setReceiptTotal]=useState(0);
   const [txType, setTxType] = useState<TxType>("expense");
   const [amount, setAmount] = useState("");
+  const [legacyEntry,setLegacyEntry]=useState<{category:string;sub:string|null}|null>(null);
   const [catId, setCatId] = useState<string | null>(null);
   const [subId, setSubId] = useState<string | null>(null);
   const [accId, setAccId] = useState("");
@@ -821,6 +823,7 @@ export function AddTransactionScreen() {
     if (!id) return;
     transactionsAPI.getById(id)
       .then((tx) => {
+        if(tx.type==="savings"||(tx.type==="expense"&&tx.category_id==="invest"&&isAllocationCategory(tx.category_id,tx.subcategory_id||tx.subcategoryId)))setLegacyEntry({category:tx.category_id,sub:tx.subcategory_id||tx.subcategoryId||null});
         if (tx.type) setTxType(tx.type === "savings" ? "expense" : String(tx.type).toLowerCase() as TxType);
         if (tx.amount) setAmount(String(tx.amount));
         if (tx.category_id) setCatId(tx.category_id);
@@ -856,6 +859,9 @@ export function AddTransactionScreen() {
   const { getCatsByType, addCategory, pinnedIds, togglePin, flushCategories } = useCategoryContext();
   // Pinned categories first; Array.sort is stable so the rest keep their order.
   const cats = [...getCatsByType(txType === "income" ? "income" : "expense")]
+    .filter(c=>txType==="income"||c.id!=="savings"||legacyEntry?.category===c.id)
+    .map(c=>txType!=="income"&&c.id==="invest"?{...c,name:"Insurance & investment costs",subs:[...c.subs.filter(sub=>COST_SUBCATEGORIES.includes(sub.id)||legacyEntry?.sub===sub.id),...(c.subs.some(sub=>sub.id==="iv12")?[]:[{id:"iv12",name:"Investment fees",emoji:"🧾"}])]}:c)
+    .filter(c=>c.id!=="invest"||c.subs.length>0)
     .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)) || (usage[b.id]||0)-(usage[a.id]||0));
 
   const handleNewCategoryClick = () => {
@@ -928,6 +934,7 @@ export function AddTransactionScreen() {
   const switchType = (t: TxType) => {
     if(t==="transfer"&&!id&&!checkPremium("Transfers",["Move money between your own accounts"]))return;
     setTxType(t); resetCat(); setErrors({}); setReceiptLines([]);
+    if(t==="transfer"&&legacyEntry)setToAccId("");
   };
 
   const validate = () => {
@@ -946,6 +953,8 @@ export function AddTransactionScreen() {
       // Ensure category type matches transaction type
       else if (!selectedCat) {
         e.cat = "Invalid category selected";
+      } else if(txType==="expense"&&isAllocationCategory(catId,subId)&&!(legacyEntry?.category===catId&&legacyEntry?.sub===subId)) {
+        e.cat="Use Transfer for savings and investments";
       } else if (selectedCat.type !== txType) {
         e.cat = "Selected category doesn't match transaction type";
       }
@@ -1182,6 +1191,10 @@ export function AddTransactionScreen() {
             )
           })}
         </div>
+
+        {txType==="expense"&&<div className="mx-4 mb-3 rounded-xl border border-[var(--divider)] px-3 py-2 flex items-center justify-between gap-3 text-xs"><span className="text-[var(--ink-muted)]">Saving or investing? Move money to your own account instead of recording an expense.</span><button type="button" className="shrink-0 text-[var(--gold)] font-semibold" onClick={()=>switchType("transfer")}>Use Transfer</button></div>}
+        {legacyEntry&&<p className="mx-4 mb-3 text-xs text-[var(--gold)]">Historical allocation. To reclassify it, choose Transfer and select the actual destination. Check its opening balance first to avoid counting the same investment twice. Existing recurring schedules retain their previously recorded entries.</p>}
+        {txType==="transfer"&&<p className="mx-4 mb-3 text-xs text-[var(--ink-muted)]">Choose an Investment account for an investment contribution. Transfers do not count as income or expenses.</p>}
 
         {/* ── Amount Card ── */}
         <div className="mx-4 mb-4 bg-[var(--surface)] rounded-[16px] p-4 relative overflow-hidden">
@@ -1470,6 +1483,8 @@ export function AddTransactionScreen() {
           </motion.button>
         )}
 
+        {txType==="transfer"&&selectedTo&&selectedAcc.type.toLowerCase()!=="investment"&&selectedTo.type.toLowerCase()==="investment"&&<p className="mx-4 mb-3 text-xs text-[var(--income)]">Investment contribution · this increases the investment account without increasing expenses.</p>}
+        {txType==="transfer"&&selectedTo&&selectedAcc.type.toLowerCase()==="investment"&&selectedTo.type.toLowerCase()!=="investment"&&<p className="mx-4 mb-3 text-xs text-[var(--ink-muted)]">Investment withdrawal · this is not earned income.</p>}
         {receiptLines.length>0&&<section className="mx-4 mb-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface)] p-4 space-y-3">
           <div className="flex items-center justify-between"><strong className="text-sm">Review {receiptLines.length} receipt entries</strong><button className="text-xs text-ink/60" onClick={()=>setReceiptLines([])}>Use single total</button></div>
           <p className="text-xs text-ink/60">Printed total ₹{receiptTotal.toLocaleString("en-IN")} · Entries ₹{receiptLines.reduce((sum,l)=>sum+Number(l.amount||0),0).toLocaleString("en-IN")}. All entries use the selected account and date.</p>

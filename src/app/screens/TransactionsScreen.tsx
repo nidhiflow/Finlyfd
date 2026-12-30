@@ -1,3 +1,4 @@
+import {periodCashFlow} from '../services/cashFlow';
 import { paymentMethodLabel } from "../services/paymentMethods";
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from "react";
 import { transactionsAPI, settingsAPI } from "../services/api";
@@ -51,7 +52,7 @@ const TYPE_FILTER_OPTIONS: { id: TxTypeFilter; label: string; color: string }[] 
   { id: "all", label: "All", color: "var(--gold)" },
   { id: "expense", label: "Expense", color: "var(--expense)" },
   { id: "income", label: "Income", color: "var(--income)" },
-  { id: "savings", label: "Savings", color: "var(--savings)" },
+  { id: "savings", label: "Legacy allocations", color: "var(--savings)" },
   { id: "transfer", label: "Transfer", color: "var(--ink-muted)" },
 ];
 
@@ -102,10 +103,7 @@ function getWeekNumber(d: Date) {
 
 // ─── Summary helper ─────────────────────────────────────────────────────────────
 function calcSummary(txs: Transaction[]) {
-  const income = txs.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0);
-  const expense = txs.filter(t => t.type === "expense").reduce((s, t) => s + Math.abs(t.amount), 0);
-  const savings = txs.filter(t => t.type === "savings").reduce((s, t) => s + Math.abs(t.amount), 0);
-  return { income, expense, savings, balance: income - expense - savings };
+  return periodCashFlow(txs);
 }
 
 // ─── Mock Data ──────────────────────────────────────────────────────────────────
@@ -164,15 +162,15 @@ const C_ACCENT = "var(--gold)";
 
 // ─── Summary Card (reused for all period headers) ───────────────────────────────
 function SummaryCard({ income, expense, savings, balance }: { income: number; expense: number; savings: number; balance: number }) {
-  const netTotal = income - expense;
+  const netTotal = balance;
   return (
     <div className="bg-[var(--surface)] rounded-[14px] p-2.5 border border-[var(--divider)]">
       <div className="grid grid-cols-4 gap-2">
         {[
-          { l: "Cash in", v: income, c: C_INCOME, p: "+" },
-          { l: "Cash out", v: expense, c: C_EXPENSE, p: "-" },
-          { l: "Savings", v: savings, c: C_SAVINGS, p: "-" },
-          { l: "Total", v: netTotal, c: C_BALANCE, p: netTotal >= 0 ? "+" : "-" },
+          { l: "Income", v: income, c: C_INCOME, p: "+" },
+          { l: "Expense", v: expense, c: C_EXPENSE, p: "-" },
+          { l: "Savings", v: savings, c: C_SAVINGS, p: savings < 0 ? "-" : "" },
+          { l: "Unallocated", v: netTotal, c: C_BALANCE, p: netTotal >= 0 ? "+" : "-" },
         ].map(s => (
           <div key={s.l} className="text-center">
             <p className="text-[9px] text-[var(--ink-faint)]">{s.l}</p>
@@ -218,7 +216,7 @@ function TransactionRow({ transaction, onLongPress }: {
           <span className="text-sm flex-shrink-0">
             {cat?.icon ? <cat.icon className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--neutral-icon)" }} /> : cat?.emoji || <ShoppingBag className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--neutral-icon)" }} />}
           </span>
-          <span className="truncate">{cat?.name || transaction.category}</span>
+          <span className="truncate">{transaction.type==="transfer"?transaction.category==="Uncategorized"?"Transfer":transaction.category:cat?.name || transaction.category}</span>
         </p>
         {sub ? (
           <p className="text-[10px] text-[var(--ink-faint)] truncate flex items-center gap-1 mt-0.5">
@@ -241,7 +239,7 @@ function TransactionRow({ transaction, onLongPress }: {
       {/* Column 3: Amount */}
       <div className="w-[95px] flex-shrink-0 text-right">
         <p className="text-[12px] font-fraunces font-bold tabular-nums" style={{ color: amountColor }}>
-          {isIncome ? "+" : isExpense ? "-" : ""}₹ {formatINR(transaction.amount)}
+          {isIncome ? "+" : isExpense || isSavings ? "-" : ""}₹ {formatINR(transaction.amount)}
         </p>
       </div>
     </motion.div>
@@ -447,7 +445,7 @@ export function TransactionsScreen() {
         return {
         id: t.id,
         icon: ShoppingBag,
-        name: t.note || localCatName || t.category_name || "Transaction",
+        name: t.note || (t.investment_direction==="in"?"Investment contribution":t.investment_direction==="out"?"Investment withdrawal":localCatName || t.category_name || "Transaction"),
         note: t.note || "",
         account: t.type === "transfer"
           ? `${t.account_name || "Account"} ➔ ${t.to_account_name || "Account"}`
@@ -457,11 +455,11 @@ export function TransactionsScreen() {
         amount: parseFloat(t.amount),
         date: localDateKey(t.date || ""),
         dateLabel: new Date(t.date).toLocaleDateString(),
-        category: t.loan_event==="disbursement"?"Loan proceeds":t.loan_event==="principal"?"Loan principal":t.loan_event==="interest"?"Loan interest":localCatName || t.category_name || "Uncategorized",
+        category: t.loan_event==="disbursement"?"Loan proceeds":t.loan_event==="principal"?"Loan principal":t.loan_event==="interest"?"Loan interest":t.investment_direction==="in"?"Investment contribution":t.investment_direction==="out"?"Investment withdrawal":localCatName || t.category_name || "Uncategorized",
         subcategory: undefined,
         category_id: t.category_id,
         subcategory_id: t.subcategoryId || t.subcategory_id,
-        type: t.loan_event==="disbursement"?"income":t.loan_event==="principal"?"expense":t.type,
+        type: t.type,
         recurring: !!(t.is_recurring || t.repeat_group_id),
         original: t
       };});
@@ -594,10 +592,7 @@ export function TransactionsScreen() {
     return Array.from({ length: daysInMonth }, (_, i) => {
       const day = i + 1;
       const dayTxs = getTransactionsForDay(day);
-      const income = dayTxs.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0);
-      const expense = dayTxs.filter(t => t.type === "expense").reduce((s, t) => s + Math.abs(t.amount), 0);
-      const savings = dayTxs.filter(t => t.type === "savings").reduce((s, t) => s + Math.abs(t.amount), 0);
-      return { day, income, expense, savings, transactions: dayTxs };
+      return { day, ...calcSummary(dayTxs), transactions: dayTxs };
     });
   }, [daysInMonth, getTransactionsForDay]);
 
@@ -696,13 +691,13 @@ export function TransactionsScreen() {
             <div className="min-w-0">
               <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Savings</p>
               <p className="font-fraunces text-[11px] font-bold tabular-nums truncate" style={{ color: C_SAVINGS }}>
-                ₹{formatINR(summary.savings)}
+                {summary.savings<0?"−":""}₹{formatINR(summary.savings)}
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Total</p>
+              <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Unallocated</p>
               <p className="font-fraunces text-[11px] font-bold tabular-nums truncate" style={{ color: C_BALANCE }}>
-                ₹{formatINR(summary.income - summary.expense)}
+                {summary.balance<0?"−":""}₹{formatINR(summary.balance)}
               </p>
             </div>
           </div>
@@ -884,7 +879,7 @@ export function TransactionsScreen() {
                         {group.expense > 0 && <span style={{ color: C_EXPENSE }}>₹{formatINR(group.expense)}</span>}
                         {group.savings > 0 && <span style={{ color: C_SAVINGS }}>₹{formatINR(group.savings)}</span>}
                         <span className="font-semibold" style={{ color: C_BALANCE }}>
-                          ₹{formatINR(group.income - group.expense)}
+                          {group.balance<0?"−":""}₹{formatINR(group.balance)}
                         </span>
                       </div>
                       <motion.div
