@@ -13,7 +13,7 @@ export function PricingScreen() {
 
       {!PAYMENTS_ENABLED && (
         <Section title="Current status">
-          <p><strong className="text-ink/85">Paid plans are not on sale yet.</strong> For now every feature, including Premium features, is free for all users. The prices below apply from the day payments are switched on, and will be shown before you pay.</p>
+          <p><strong className="text-ink/85">Paid plans are not on sale yet.</strong> Redeem the six-month launch offer inside Finly for full access. Monthly and yearly pricing will be announced before checkout opens.</p>
         </Section>
       )}
 
@@ -25,8 +25,8 @@ export function PricingScreen() {
         </div>
         <div className={card}>
           <h2 className="text-ink font-semibold text-lg">Premium</h2>
-          <p className="text-ink text-2xl font-semibold my-2">₹99 <span className="text-sm font-normal">per month</span></p>
-          <p className="text-ink text-lg font-semibold mb-2">₹999 <span className="text-sm font-normal">per year</span></p>
+          <p className="text-ink text-2xl font-semibold my-2">Pricing to be announced</p>
+          <p className="text-ink text-lg font-semibold mb-2">Monthly or yearly</p>
           <p>The full feature set, including AI features, receipt scanning and recurring transactions.</p>
         </div>
       </div>

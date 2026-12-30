@@ -405,7 +405,8 @@ export function SettingsScreen() {
       title: "Profile",
       items: [
         { icon: User, label: "Edit Profile", value: currentUser?.name || "User", action: handleOpenProfileModal },
-        { icon: Crown, label: PAYMENTS_ENABLED ? "Upgrade Plan" : "Your Plan", value: PAYMENTS_ENABLED ? null : "Premium (Free)", action: () => navigate("/dashboard/subscriptions") },
+        { icon: Crown, label: "Your Plan", value: currentUser?.subscription_tier || "Free", action: () => navigate("/dashboard/subscriptions") },
+        { icon: Shield, label: "Help & support", value: null, action: () => navigate("/dashboard/support") },
         ...(currentUser?.isAdmin ? [
           { icon: Shield, label: "Admin Dashboard", value: null, action: () => navigate("/dashboard/admin") }
         ] : []),

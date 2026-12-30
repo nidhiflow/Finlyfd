@@ -43,15 +43,12 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        cleanupOutdatedCaches: true,
+        importScripts: ['sw-privacy.js'],
+        // Never cache private API responses (including admin, identity or ledger).
+        // Offline entries are explicit user-scoped local drafts, not cached API data.
         runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/api\.nidhiflow\.in\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-cache',
-              expiration: { maxEntries: 50, maxAgeSeconds: 300 },
-            },
-          },
+          { urlPattern: /^https:\/\/api\.nidhiflow\.in\/.*$/i, handler: 'NetworkOnly' },
         ],
       },
     }),

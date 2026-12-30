@@ -599,7 +599,7 @@ export function CategoriesScreen() {
 
   const handleAddCategoryClick = () => {
     const user = authAPI.getCurrentUser();
-    const isFree = PAYMENTS_ENABLED && (!user || !user.subscription_tier || user.subscription_tier.toLowerCase() === "free") && user?.email?.toLowerCase() !== "nidhiflow.in@gmail.com";
+    const isFree = false;
     if (isFree) {
       setShowUpgradeGate(true);
     } else {
@@ -609,7 +609,7 @@ export function CategoriesScreen() {
 
   const handleAddSubcategoryClick = (parentId: string) => {
     const user = authAPI.getCurrentUser();
-    const isFree = PAYMENTS_ENABLED && (!user || !user.subscription_tier || user.subscription_tier.toLowerCase() === "free") && user?.email?.toLowerCase() !== "nidhiflow.in@gmail.com";
+    const isFree = false;
     if (isFree) {
       setShowUpgradeGate(true);
     } else {

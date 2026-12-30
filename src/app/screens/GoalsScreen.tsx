@@ -1,3 +1,4 @@
+import {useAccess} from "../context/AccessContext";
 import { useState, useEffect, useRef } from "react";
 import { savingsGoalsAPI, accountsAPI } from "../services/api";
 import { motion, AnimatePresence } from "motion/react";
@@ -498,6 +499,7 @@ function GoalCard({ goal, onClick }: { goal: Goal; onClick: () => void }) {
 
 // ─── Main Screen ────────────────────────────────────────────────────────────────
 export function GoalsScreen() {
+  const {premium}=useAccess();
   const [goals, setGoals] = useState<Goal[]>([]);
   const [accounts,setAccounts] = useState<GoalAccount[]>([]);
   const [tab, setTab] = useState<"active" | "completed">("active");
@@ -633,10 +635,10 @@ export function GoalsScreen() {
             key={latestGoal.id}
             goal={latestGoal}
             onBack={() => setDetailGoal(null)}
-            onRecordSavings={() => setSavingsGoal(latestGoal)}
+            onRecordSavings={() => premium?setSavingsGoal(latestGoal):navigate("/dashboard/subscriptions")}
             onDelete={() => handleDeleteGoal(latestGoal)}
-            onEdit={()=>{setEditGoal(latestGoal);setShowForm(true);setDetailGoal(null);}}
-            onTogglePause={async()=>{try{await savingsGoalsAPI.update(latestGoal.id,{status:latestGoal.status==="paused"?"active":"paused"});await loadGoals();}catch(e:any){toast.error(e?.message||"Could not change goal status");}}}
+            onEdit={()=>{if(!premium){navigate("/dashboard/subscriptions");return;}setEditGoal(latestGoal);setShowForm(true);setDetailGoal(null);}}
+            onTogglePause={async()=>{if(!premium){navigate("/dashboard/subscriptions");return;}try{await savingsGoalsAPI.update(latestGoal.id,{status:latestGoal.status==="paused"?"active":"paused"});await loadGoals();}catch(e:any){toast.error(e?.message||"Could not change goal status");}}}
           />
         </AnimatePresence>
 
@@ -755,7 +757,7 @@ export function GoalsScreen() {
 
       {/* FAB */}
       <motion.button whileTap={{scale:0.9}}
-        aria-label="Add goal" onClick={() => { setEditGoal(null); setShowForm(true); }}
+        aria-label="Add goal" onClick={() => { if(!premium){navigate("/dashboard/subscriptions");return;}setEditGoal(null); setShowForm(true); }}
         className="fixed bottom-24 right-5 w-14 h-14 rounded-full flex items-center justify-center z-40"
         style={{
           background: "linear-gradient(135deg,#D4A24C,#D4A24C)",

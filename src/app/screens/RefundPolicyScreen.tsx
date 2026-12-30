@@ -19,7 +19,7 @@ export function RefundPolicyScreen() {
 
       {!PAYMENTS_ENABLED && (
         <Section title="Current status">
-          <p><B>Paid plans are not being sold at the moment.</B> All features are free for every user, so there is nothing to cancel or refund. The rules below apply once Premium can be purchased.</p>
+          <p><B>Paid plans are not being sold at the moment.</B> The six-month launch offer is free and does not auto-renew. The rules below apply once Premium can be purchased.</p>
         </Section>
       )}
 
