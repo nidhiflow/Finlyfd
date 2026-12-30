@@ -505,6 +505,21 @@ export const accountsAPI = {
   delete: async (id: string, force?: boolean) => apiCall<{ message: string }>(`/api/accounts/${id}${force ? '?force=true' : ''}`, { method: "DELETE" }),
 };
 
+export interface TrackedLoan {
+  id:string;name:string;bankName:string;kind:string;reference:string;principal:number;opening:number;principalPaid:number;outstanding:number;
+  annualRate:number|null;estimatedInterest:number|null;interestPaid:number;startDate:string;dueDate:string|null;closedAt:string|null;
+  status:"active"|"due_soon"|"overdue"|"settlement_due"|"closed";
+  lastRepayment:{request:string;date:string;principal:number;interest:number}|null;
+  history:{id:string;date:string;event:"disbursement"|"principal"|"interest";amount:number;accountId:string;toAccountId:string|null;paymentMethod:string|null}[];
+}
+export const loansAPI={
+  getAll:()=>apiCall<TrackedLoan[]>("/api/loans",{method:"GET"}),
+  create:(data:Record<string,unknown>)=>apiCall<TrackedLoan>("/api/loans",{method:"POST",body:JSON.stringify(data)}),
+  repay:(id:string,data:Record<string,unknown>)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/repay`,{method:"POST",body:JSON.stringify(data)}),
+  correctLast:(id:string,request:string)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/correct-last`,{method:"POST",body:JSON.stringify({request,confirm:true})}),
+  getCashFlow:(params:DateRangeParams)=>{const p=new URLSearchParams();if(params.month)p.set("month",params.month);if(params.startDate)p.set("startDate",params.startDate);if(params.endDate)p.set("endDate",params.endDate);return apiCall<{proceeds:number;principal:number;interest:number}>("/api/loans/cash-flow?"+p.toString(),{method:"GET"});}
+};
+
 // ─── BUDGETS API ──────────────────────────────────────────────────────────────
 export const budgetsAPI = {
   get: async (month?: string, startDate?: string, endDate?: string) => {

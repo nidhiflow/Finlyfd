@@ -30,6 +30,7 @@ interface Transaction {
   subcategory_id?: string;
   type: "expense" | "income" | "transfer" | "savings";
   recurring: boolean;
+  original?: any;
 }
 
 type PeriodTab = "Daily" | "Calendar" | "Monthly" | "Total" | "Note";
@@ -168,8 +169,8 @@ function SummaryCard({ income, expense, savings, balance }: { income: number; ex
     <div className="bg-[var(--surface)] rounded-[14px] p-2.5 border border-[var(--divider)]">
       <div className="grid grid-cols-4 gap-2">
         {[
-          { l: "Income", v: income, c: C_INCOME, p: "+" },
-          { l: "Expense", v: expense, c: C_EXPENSE, p: "-" },
+          { l: "Cash in", v: income, c: C_INCOME, p: "+" },
+          { l: "Cash out", v: expense, c: C_EXPENSE, p: "-" },
           { l: "Savings", v: savings, c: C_SAVINGS, p: "-" },
           { l: "Total", v: netTotal, c: C_BALANCE, p: netTotal >= 0 ? "+" : "-" },
         ].map(s => (
@@ -271,7 +272,7 @@ function ActionSheet({ transaction, onDelete, onEdit, onClose }: {
           </div>
           <p className="font-fraunces font-semibold text-sm tabular-nums" style={{ color: typeColor }}>₹{formatINR(transaction.amount)}</p>
         </div>
-        <div className="space-y-1.5">
+        {transaction.original?.loan_event?<p className="text-sm text-[var(--ink-muted)]">This is a linked loan entry. View the loan and its history in Accounts.</p>:<div className="space-y-1.5">
           <motion.button whileTap={{ scale: 0.97 }} onClick={onEdit}
             className="w-full flex items-center gap-3 px-4 py-3.5 rounded-[14px] text-sm active:bg-ink/10 transition-colors"
             style={{ background: "var(--surface-raised)", color: "var(--ink)" }}>
@@ -282,7 +283,7 @@ function ActionSheet({ transaction, onDelete, onEdit, onClose }: {
             style={{ background: "var(--expense-chip)", color: "var(--expense)" }}>
             <Trash2 className="w-4 h-4" strokeWidth={1.75} /> Delete Transaction
           </motion.button>
-        </div>
+        </div>}
         <motion.button whileTap={{ scale: 0.97 }} onClick={onClose}
           className="w-full mt-3 py-3 rounded-[14px] text-sm font-medium"
           style={{ background: "var(--surface-raised)", color: "var(--ink-faint)" }}>Cancel</motion.button>
@@ -456,11 +457,11 @@ export function TransactionsScreen() {
         amount: parseFloat(t.amount),
         date: localDateKey(t.date || ""),
         dateLabel: new Date(t.date).toLocaleDateString(),
-        category: localCatName || t.category_name || "Uncategorized",
+        category: t.loan_event==="disbursement"?"Loan proceeds":t.loan_event==="principal"?"Loan principal":t.loan_event==="interest"?"Loan interest":localCatName || t.category_name || "Uncategorized",
         subcategory: undefined,
         category_id: t.category_id,
         subcategory_id: t.subcategoryId || t.subcategory_id,
-        type: t.type,
+        type: t.loan_event==="disbursement"?"income":t.loan_event==="principal"?"expense":t.type,
         recurring: !!(t.is_recurring || t.repeat_group_id),
         original: t
       };});

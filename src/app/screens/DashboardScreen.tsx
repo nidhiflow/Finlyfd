@@ -19,7 +19,7 @@ import { SpendingOverview } from "../components/SpendingOverview";
 import { DateRangePicker } from "../components/DateRangePicker";
 import { useCategoryContext } from "../context/CategoryContext";
 
-import { authAPI, statsAPI, transactionsAPI, accountsAPI, budgetsAPI, savingsGoalsAPI, type MonthlyBalance } from "../services/api";
+import { authAPI, statsAPI, transactionsAPI, accountsAPI, loansAPI, budgetsAPI, savingsGoalsAPI, type MonthlyBalance } from "../services/api";
 
 // ─── Zero State Data ────────────────────────────────────────────────────────────
 // Accounts are now strictly fetched from the user's connected DB accounts.
@@ -160,6 +160,7 @@ export function DashboardScreen() {
   const [dismissedAlert, setAlert]  = useState(false);
   
   const [recurringList, setRecurringList] = useState<any[]>([]);
+  const [loanFlow,setLoanFlow]=useState<{proceeds:number;principal:number;interest:number}|null>(null);
   const [stats, setStats] = useState({ income: 0, expense: 0, balance: 0, savings: 0 });
   const [monthBalance,setMonthBalance]=useState<MonthlyBalance|null>(null);
   const [balanceSaving,setBalanceSaving]=useState(false);
@@ -205,7 +206,7 @@ export function DashboardScreen() {
 
   const loadDashboardData = async () => {
     const version=++requestVersion.current;
-    setIsLoading(true);setDashboardError(false);setMonthBalance(null);
+    setIsLoading(true);setDashboardError(false);setMonthBalance(null);setLoanFlow(null);
     try {
       const monthStr = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
       const useCustomRange = dateMode === "custom" && customStart && customEnd;
@@ -213,16 +214,18 @@ export function DashboardScreen() {
         ? { startDate: toISODate(customStart!), endDate: toISODate(customEnd!) }
         : { month: monthStr };
 
-      const [summaryData, scoreData, accountsData, txData, recurringData] = await Promise.all([
+      const [summaryData, scoreData, accountsData, txData, recurringData, loanData] = await Promise.all([
         useCustomRange ? statsAPI.getSummary(dateParams) : statsAPI.getMonthlyBalance(monthStr),
         premium?statsAPI.getFinlyScore(dateParams).catch(()=>null):Promise.resolve(null),
         accountsAPI.getAll(),
         transactionsAPI.getAll(dateParams),
-        transactionsAPI.getRecurring()
+        transactionsAPI.getRecurring(),
+        loansAPI.getCashFlow(dateParams).catch(()=>null)
       ]);
 
       if(version!==requestVersion.current||selectionRef.current!==(useCustomRange?"custom":monthStr))return;
       setMonthBalance(useCustomRange?null:summaryData as MonthlyBalance);
+      setLoanFlow(loanData);
       setStats({
         income: summaryData?.income || 0,
         expense: summaryData?.expense || 0,
@@ -366,7 +369,7 @@ export function DashboardScreen() {
               <ChevronRight className="w-3 h-3 cursor-pointer" onClick={nextMonth} />
             </div>
             
-            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">{dateMode==="custom"?"Net cash flow for selected period":activeMonthlyBalance?.enabled?"Recorded account balance (month-end)":"Net cash flow this month"}</p>
+            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">{dateMode==="custom"?"Net income after expenses and savings":activeMonthlyBalance?.enabled?"Recorded account balance (month-end)":"Net income after expenses and savings"}</p>
             <p className="font-fraunces text-[var(--ink)] font-medium text-[42px] mb-5 tracking-[-0.01em]" style={{ fontVariantNumeric: "tabular-nums", lineHeight: "1.1" }}>
               {isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)?"—":<> <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{(activeMonthlyBalance?.displayBalance??stats.balance).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>}
             </p>
@@ -395,9 +398,11 @@ export function DashboardScreen() {
           </div>
         </motion.div>
 
+        {!isLoading&&!dashboardError&&loanFlow&&(loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-xl p-4 bg-[var(--surface)] space-y-2"><h3 className="font-semibold">Loan cash flow</h3><div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-[var(--ink-muted)]">Loan proceeds</p><p className="font-medium text-[var(--mint)]">₹{loanFlow.proceeds.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Principal repaid</p><p className="font-medium text-[var(--expense)]">₹{loanFlow.principal.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Cash received incl. loans</p><p>₹{(stats.income+loanFlow.proceeds).toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Cash paid incl. principal</p><p>₹{(stats.expense+stats.savings+loanFlow.principal).toLocaleString("en-IN")}</p></div></div><p className="text-xs text-[var(--ink-muted)]">Interest of ₹{loanFlow.interest.toLocaleString("en-IN")} is already included in expenses. Borrowing and principal do not change your earnings or Finly Score.</p><button className="text-sm text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>View loan accounts</button></section>}
         {dateMode==="month"&&activeMonthlyBalance&&!isLoading&&<MonthlyBalancePanel key={activeMonthlyBalance.month} data={activeMonthlyBalance} pending={balanceSaving} onChange={updateCarryForward}/>}
         {dateMode==="month"&&dashboardError&&<button onClick={loadDashboardData} className="rounded-xl p-3 text-sm text-[var(--ink-muted)] bg-[var(--surface)]">Could not load monthly balance. Tap to retry.</button>}
 
+        {!isLoading&&!dashboardError&&accountsList.some((a:any)=>{const d=a.loan_details;if(!d||d.closedAt)return false;const days=d.dueDate?(Date.parse(d.dueDate)-Date.now())/86400000:Infinity;return Number(a.balance)===0||days<=30;})&&<button className="w-full text-left rounded-xl p-4 bg-[var(--surface)] border border-[var(--gold)]/40" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}><span className="font-semibold text-[var(--gold)]">Loan review needed</span><p className="text-sm text-[var(--ink-muted)] mt-1">A loan is due soon, overdue, or awaiting settlement confirmation. Review your loan accounts.</p></button>}
         {/* Actions */}
         <div className="flex gap-3">
           <button onClick={() => navigate("/dashboard/add-transaction")} className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-[14px] text-[14px] font-medium font-inter border-none bg-[var(--gold)] text-[#241B0A]">

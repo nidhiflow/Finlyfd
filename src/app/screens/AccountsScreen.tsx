@@ -2,6 +2,7 @@ import {useLocation,useNavigate} from "react-router";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
+import { LoanPanel } from "../components/LoanPanel";
 import { accountsAPI, authAPI } from "../services/api";
 import { PAYMENT_METHODS, PaymentMethod as PaymentMode, isLegacyDigitalAccount, suggestedPaymentMethods, isPaymentMethod } from "../services/paymentMethods";
 import { hasPremium } from "../services/features";
@@ -33,6 +34,7 @@ interface Account {
   hasConfiguredModes?: boolean;
   upiId?: string;
   isCustom?: boolean;
+  loanTracked?: boolean;
 }
 
 export interface FormState {
@@ -580,6 +582,7 @@ export function AccountsScreen() {
   const navigate=useNavigate(),location=useLocation();
   const [source,setSource]=useState(""),[target,setTarget]=useState(""),[preview,setPreview]=useState<any>(null),[reconBusy,setReconBusy]=useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loanSetup,setLoanSetup]=useState<{request:string;name?:string;bank?:string}>({request:location.state?.loanAction||""});
   const [modal, setModal] = useState<"add" | "edit" | null>(location.state?.createAccount?"add":null);
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [delTarget, setDelTarget] = useState<Account | null>(null);
@@ -602,6 +605,7 @@ export function AccountsScreen() {
         name: a.name,
         type: a.type || "savings",
         bankName: a.bank_name || undefined,
+        loanTracked: !!a.loan_details,
         balance: parseFloat(a.balance || "0"),
         color: a.color || "#4895EF",
         trackBalance: true, // Not tracked in backend
@@ -641,6 +645,7 @@ export function AccountsScreen() {
         });
         toast.success("Account updated");
       } else {
+        if(form.type==="loan"){setLoanSetup({request:"create-"+crypto.randomUUID(),name:form.name,bank:form.bankName});setModal(null);return;}
         // Create: opening balance is set once and never changed by edits
         const balance = form.trackBalance && form.openingBalance
           ? parseFloat(form.openingBalance) || 0 : 0;
@@ -692,7 +697,7 @@ export function AccountsScreen() {
   // ── Filter ────────────────────────────────────────────────────────────────────
   const q = search.toLowerCase().trim();
   const visible = accounts.filter(a =>
-    (filter === "all" || a.type === filter) &&
+    !a.loanTracked && (filter === "all" || a.type === filter) &&
     (!q || a.name.toLowerCase().includes(q) || a.bankName?.toLowerCase().includes(q))
   );
 
@@ -760,6 +765,7 @@ export function AccountsScreen() {
       {/* ── Net Worth Banner ── */}
       <NetWorthBanner accounts={accounts} visible={showBal} onToggle={() => setShowBal(v => !v)} />
 
+      {(filter==="all"||filter==="loan")&&<LoanPanel accounts={accounts} visible={showBal} onChanged={fetchAccounts} openRequest={loanSetup.request} initialName={loanSetup.name} initialBank={loanSetup.bank}/>}
       {/* ── Account List ── */}
       <div className="px-4 space-y-2.5 pb-4">
         {isLoading && (

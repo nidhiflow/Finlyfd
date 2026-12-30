@@ -795,7 +795,7 @@ export function AddTransactionScreen() {
   // ─── Load accounts from API ─────────────────────────────────────────────────
   useEffect(() => {
     accountsAPI.getAll().then((data: any[]) => {
-      const mapped = (data || []).map((a: any) => ({
+      const mapped = (data || []).filter((a:any)=>!a.loan_details).map((a: any) => ({
         id: a.id, name: a.name, emoji: a.icon || "🏦",
         type: a.type || "Savings", color: a.color || "#4895EF",
         balance: parseFloat(a.balance || 0),
@@ -1411,6 +1411,7 @@ export function AddTransactionScreen() {
 
         {errors.acc && <p className="text-rose-400 mt-0.5 mb-2 px-5" style={{ fontSize: 11 }}>{errors.acc}</p>}
 
+        {!id&&(txType==="income"||txType==="expense")&&<button type="button" className="w-full rounded-xl border border-[var(--divider)] min-h-11 text-sm text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:txType==="income"?"create":"repay"}})}>{txType==="income"?"Record loan proceeds instead":"Record a loan repayment instead"}</button>}
         <div className="rounded-[14px] p-3 bg-[var(--surface)]">
           <fieldset disabled={!selectedAcc.id}>
             <legend className="block text-xs text-[var(--ink-muted)] mb-2">Payment method (optional)</legend>
@@ -1583,7 +1584,7 @@ export function AddTransactionScreen() {
 
       </div>
 
-      {addAccount&&<AccountModal editAccount={null} onClose={()=>setAddAccount(null)} onSave={async(form:FormState)=>{try{const a=await accountsAPI.create({name:form.name,type:form.type,bank_name:form.bankName.trim()||null,payment_modes:form.paymentModes,balance:form.trackBalance?Number(form.openingBalance||0):0,color:form.color,icon:"🏦"});setACCOUNTS(prev=>[...prev,{id:a.id,name:a.name,emoji:a.icon||"🏦",type:a.type,color:a.color,balance:Number(a.balance),paymentModes:a.payment_modes}]);if(addAccount==="from"){setAccId(a.id);setPaymentMethod("");}else setToAccId(a.id);setAddAccount(null);toast.success("Account added");}catch(e:any){toast.error(e.message);}}}/>}
+      {addAccount&&<AccountModal editAccount={null} onClose={()=>setAddAccount(null)} onSave={async(form:FormState)=>{try{if(form.type==="loan"){navigate("/dashboard/accounts",{state:{loanAction:"create"}});return;}const a=await accountsAPI.create({name:form.name,type:form.type,bank_name:form.bankName.trim()||null,payment_modes:form.paymentModes,balance:form.trackBalance?Number(form.openingBalance||0):0,color:form.color,icon:"🏦"});setACCOUNTS(prev=>[...prev,{id:a.id,name:a.name,emoji:a.icon||"🏦",type:a.type,color:a.color,balance:Number(a.balance),paymentModes:a.payment_modes}]);if(addAccount==="from"){setAccId(a.id);setPaymentMethod("");}else setToAccId(a.id);setAddAccount(null);toast.success("Account added");}catch(e:any){toast.error(e.message);}}}/>}
       {/* ── Modals / Overlays ── */}
       <AnimatePresence>
         {showCalc && <CalcModal key="calc" value={amount} onChange={setAmount} onClose={() => setShowCalc(false)} />}
