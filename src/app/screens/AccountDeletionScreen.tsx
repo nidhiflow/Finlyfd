@@ -25,7 +25,7 @@ export function AccountDeletionScreen() {
           <li>Sign in to Finly.</li>
           <li>Open the menu (<B>More</B>) and choose <B>Settings</B>.</li>
           <li>Scroll to the <B>Danger Zone</B> at the bottom and tap <B>Delete Account</B>.</li>
-          <li>Read the warning and tap <B>Delete</B>. Wait while the request completes.</li>
+          <li>Read the warning, request an email confirmation code, enter it, then tap <B>Delete</B>. Wait while the request completes.</li>
           <li>When the deletion succeeds you will see "Account deleted" and be signed out. If it fails, you will see an error message, your account stays as it was, and you can try again or email us.</li>
         </ol>
         <p>

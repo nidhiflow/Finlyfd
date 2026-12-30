@@ -418,9 +418,11 @@ export const authAPI = {
   },
 
   // Delete account
-  deleteAccount: async () => {
+  requestDeletionCode: async () => apiCall<{message:string}>("/api/auth/account/delete-code",{method:"POST"}),
+  deleteAccount: async (code: string) => {
     return apiCall<{ message: string }>("/api/auth/account", {
       method: "DELETE",
+      body: JSON.stringify({code}),
     });
   },
 
