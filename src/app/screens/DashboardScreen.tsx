@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate } from "react-router";
 import {
@@ -10,12 +10,14 @@ import {
   CheckCircle2, Circle, X, ListChecks, PiggyBank,
   type LucideIcon,
 } from "lucide-react";
+import { MonthlyBalancePanel } from "../components/MonthlyBalancePanel";
+import { toast } from "sonner";
 import { BalanceCard } from "../components/BalanceCard";
 import { SpendingOverview } from "../components/SpendingOverview";
 import { DateRangePicker } from "../components/DateRangePicker";
 import { useCategoryContext } from "../context/CategoryContext";
 
-import { authAPI, statsAPI, transactionsAPI, accountsAPI, budgetsAPI, savingsGoalsAPI } from "../services/api";
+import { authAPI, statsAPI, transactionsAPI, accountsAPI, budgetsAPI, savingsGoalsAPI, type MonthlyBalance } from "../services/api";
 
 // ─── Zero State Data ────────────────────────────────────────────────────────────
 // Accounts are now strictly fetched from the user's connected DB accounts.
@@ -29,10 +31,12 @@ const MONTHS = [
 // Controls when the dashboard's default month view resets to today. Set from
 // Settings > Preferences > Dashboard Refresh. Defaults to "monthly" (always
 // open on the current month, the original behavior).
+function financialMonth() {
+  const parts = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit"}).formatToParts(new Date());
+  return {month:Number(parts.find(p=>p.type==="month")?.value)-1,year:Number(parts.find(p=>p.type==="year")?.value)};
+}
 function getInitialPeriod() {
-  const now = new Date();
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
+  const {month:currentMonth,year:currentYear}=financialMonth();
   const mode = localStorage.getItem("finly-dashboard-refresh") || "monthly";
 
   let saved: { month: number; year: number } | null = null;
@@ -154,6 +158,15 @@ export function DashboardScreen() {
   
   const [recurringList, setRecurringList] = useState<any[]>([]);
   const [stats, setStats] = useState({ income: 0, expense: 0, balance: 0, savings: 0 });
+  const [monthBalance,setMonthBalance]=useState<MonthlyBalance|null>(null);
+  const [balanceSaving,setBalanceSaving]=useState(false);
+  const [dashboardError,setDashboardError]=useState(false);
+  const requestVersion=useRef(0);
+  const savingRef=useRef(false);
+  const selectionRef=useRef("");
+  const selectedMonth=`${year}-${String(monthIdx+1).padStart(2,"0")}`;
+  selectionRef.current=dateMode==="month"?selectedMonth:"custom";
+  const activeMonthlyBalance=dateMode==="month"&&monthBalance?.month===selectedMonth?monthBalance:null;
   const [finlyScore, setFinlyScore] = useState(0);
   const [finlyLabel, setFinlyLabel] = useState('');
   const [accountsList, setAccountsList] = useState<any[]>([]);
@@ -188,7 +201,8 @@ export function DashboardScreen() {
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
   const loadDashboardData = async () => {
-    setIsLoading(true);
+    const version=++requestVersion.current;
+    setIsLoading(true);setDashboardError(false);setMonthBalance(null);
     try {
       const monthStr = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
       const useCustomRange = dateMode === "custom" && customStart && customEnd;
@@ -197,13 +211,15 @@ export function DashboardScreen() {
         : { month: monthStr };
 
       const [summaryData, scoreData, accountsData, txData, recurringData] = await Promise.all([
-        statsAPI.getSummary(dateParams),
+        useCustomRange ? statsAPI.getSummary(dateParams) : statsAPI.getMonthlyBalance(monthStr),
         statsAPI.getFinlyScore(dateParams),
         accountsAPI.getAll(),
         transactionsAPI.getAll(dateParams),
         transactionsAPI.getRecurring()
       ]);
 
+      if(version!==requestVersion.current||selectionRef.current!==(useCustomRange?"custom":monthStr))return;
+      setMonthBalance(useCustomRange?null:summaryData as MonthlyBalance);
       setStats({
         income: summaryData?.income || 0,
         expense: summaryData?.expense || 0,
@@ -222,10 +238,22 @@ export function DashboardScreen() {
         status: t.status
       })));
     } catch (error) {
-      console.error("Failed to load dashboard data:", error);
+      if(version===requestVersion.current){setDashboardError(true);setStats({income:0,expense:0,balance:0,savings:0});console.error("Failed to load dashboard data:", error);}
     } finally {
-      setIsLoading(false);
+      if(version===requestVersion.current)setIsLoading(false);
     }
+  };
+
+  const updateCarryForward=async(enabled:boolean,scope:"month"|"future")=>{
+    if(savingRef.current||!activeMonthlyBalance)return;
+    const requestedMonth=activeMonthlyBalance.month;
+    savingRef.current=true;setBalanceSaving(true);
+    try{
+      const data=await statsAPI.setMonthlyBalance(requestedMonth,enabled,scope);
+      if(selectionRef.current===requestedMonth){setMonthBalance(data);setStats({income:data.income,expense:data.expense,savings:data.savings,balance:data.balance});}
+      toast.success(scope==="future"?"Future month preference saved":enabled?"Carry forward enabled for this month":"Carry forward turned off for this month");
+    }catch(err:any){toast.error(err?.message||"Could not save carry-forward preference");}
+    finally{savingRef.current=false;setBalanceSaving(false);}
   };
 
   useEffect(() => {
@@ -284,9 +312,10 @@ export function DashboardScreen() {
     if (monthIdx === 11) { setMonthIdx(0); setYear(y => y + 1); }
     else setMonthIdx(i => i + 1);
   };
-  const jumpToday = () => { setMonthIdx(new Date().getMonth()); setYear(new Date().getFullYear()); };
+  const jumpToday = () => { const current=financialMonth();setMonthIdx(current.month);setYear(current.year); };
 
-  const isCurrentMonth = monthIdx === new Date().getMonth() && year === new Date().getFullYear();
+  const currentPeriod=financialMonth();
+  const isCurrentMonth = monthIdx === currentPeriod.month && year === currentPeriod.year;
 
   return (
     <div className="relative pb-36"
@@ -334,9 +363,9 @@ export function DashboardScreen() {
               <ChevronRight className="w-3 h-3 cursor-pointer" onClick={nextMonth} />
             </div>
             
-            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">Balance for selected period</p>
+            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">{dateMode==="custom"?"Net cash flow for selected period":activeMonthlyBalance?.enabled?"Recorded account balance (month-end)":"Net cash flow this month"}</p>
             <p className="font-fraunces text-[var(--ink)] font-medium text-[42px] mb-5 tracking-[-0.01em]" style={{ fontVariantNumeric: "tabular-nums", lineHeight: "1.1" }}>
-              <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{stats.balance.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+              {isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)?"—":<> <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{(activeMonthlyBalance?.displayBalance??stats.balance).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>}
             </p>
 
             <div className="grid grid-cols-[1fr_1px_1fr] gap-[18px]">
@@ -345,7 +374,7 @@ export function DashboardScreen() {
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--mint)]"></span>Income
                 </p>
                 <p className="text-[18px] font-semibold text-[var(--ink)] m-0" style={{ fontVariantNumeric: "tabular-nums" }}>
-                  ₹{stats.income.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                  {isLoading||dashboardError?"—":"₹"+stats.income.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
               
@@ -356,12 +385,15 @@ export function DashboardScreen() {
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--coral)]"></span>Expense
                 </p>
                 <p className="text-[18px] font-semibold text-[var(--ink)] m-0" style={{ fontVariantNumeric: "tabular-nums" }}>
-                  ₹{stats.expense.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                  {isLoading||dashboardError?"—":"₹"+stats.expense.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
             </div>
           </div>
         </motion.div>
+
+        {dateMode==="month"&&activeMonthlyBalance&&!isLoading&&<MonthlyBalancePanel key={activeMonthlyBalance.month} data={activeMonthlyBalance} pending={balanceSaving} onChange={updateCarryForward}/>}
+        {dateMode==="month"&&dashboardError&&<button onClick={loadDashboardData} className="rounded-xl p-3 text-sm text-[var(--ink-muted)] bg-[var(--surface)]">Could not load monthly balance. Tap to retry.</button>}
 
         {/* Actions */}
         <div className="flex gap-3">
@@ -677,7 +709,7 @@ export function DashboardScreen() {
         {/* ── Accounts Summary ── */}
         <div>
           <SectionHeader
-            title="Accounts"
+            title="Current accounts"
             actionLabel="View All"
             onAction={() => navigate("/dashboard/accounts")}
           />
@@ -686,7 +718,7 @@ export function DashboardScreen() {
             {/* Accounts count row */}
             <div className="flex items-center justify-between mb-4 pb-4"
               style={{ borderBottom: "1px solid var(--divider)" }}>
-              <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.4px", color: "var(--ink-faint)" }}>YOUR ACCOUNTS</p>
+              <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.4px", color: "var(--ink-faint)" }}>ALL RECORDED ACCOUNT BALANCES</p>
               <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-[14px]"
                 style={{ background: "var(--surface-raised)" }}>
                 <Wallet className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--ink-faint)" }} />

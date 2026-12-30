@@ -545,7 +545,17 @@ function buildDateQuery(params?: DateRangeParams) {
   return query.toString();
 }
 
+export interface MonthlyBalance {
+  month: string; calendar: string; enabled: boolean; source: "month" | "automatic" | "default";
+  canSetAutomatic: boolean; automatic: boolean; nextMonth: string;
+  income: number; expense: number; savings: number; balance: number;
+  opening: number; newOpening: number; movement: number; closing: number;
+  unallocatedDifference: number; displayBalance: number;
+  accounts: {id:string;name:string;type:string;opening:number;newOpening:number;movement:number;closing:number}[];
+}
 export const statsAPI = {
+  getMonthlyBalance: async (month:string) => apiCall<MonthlyBalance>(`/api/stats/monthly-balance?month=${encodeURIComponent(month)}`, {method:"GET"}),
+  setMonthlyBalance: async (month:string,enabled:boolean,scope:"month"|"future"="month") => apiCall<MonthlyBalance>("/api/stats/monthly-balance",{method:"PUT",body:JSON.stringify({month,enabled,scope})}),
   getSummary: async (params?: DateRangeParams) => {
     const qs = buildDateQuery(params);
     return apiCall<any>(`/api/stats/summary${qs ? `?${qs}` : ""}`, { method: "GET" });
