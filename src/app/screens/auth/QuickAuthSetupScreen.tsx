@@ -12,6 +12,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { localAuthService } from "../../services/authLocal";
+import { toast } from "sonner";
 import { authAPI } from "../../services/api";
 
 type Step = "setup" | "mpin-length" | "mpin-create" | "mpin-confirm" | "success";
@@ -101,7 +102,8 @@ function Keypad({
 export function QuickAuthSetupScreen() {
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>("setup");
-  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [biometricEnabled, setBiometricEnabled] = useState(localAuthService.isBiometricEnabled());
+  const [biometricBusy,setBiometricBusy]=useState(false);
   const [mpinLength, setMpinLength] = useState<4 | 6>(6);
   const [mpinDone, setMpinDone] = useState(false);
 
@@ -177,9 +179,14 @@ export function QuickAuthSetupScreen() {
     }
   };
 
-  const handleBiometricToggle = () => {
-    setBiometricEnabled(false);
-    localAuthService.setBiometricEnabled(false);
+  const handleBiometricToggle = async () => {
+    if(biometricBusy)return;
+    setBiometricBusy(true);
+    try {
+      if(biometricEnabled){await localAuthService.removeDeviceUnlock();setBiometricEnabled(false);}
+      else {await localAuthService.enrollDeviceUnlock();setBiometricEnabled(true);toast.success("Device unlock verified");}
+    } catch(e:any){toast.error(e?.message||"Device unlock setup failed. Use MPIN instead.");}
+    finally{setBiometricBusy(false);}
   };
 
   const handleContinue = () => {
@@ -237,8 +244,8 @@ export function QuickAuthSetupScreen() {
             {/* Biometric Card */}
             <button
               onClick={handleBiometricToggle}
-              disabled
-              aria-disabled="true"
+              disabled={biometricBusy || !localAuthService.canUseDeviceUnlock()}
+              aria-disabled={biometricBusy || !localAuthService.canUseDeviceUnlock()}
               className={`w-full p-5 rounded-2xl border text-left transition-all duration-300 ${
                 biometricEnabled
                   ? "bg-[#D4A24C]/10 border-[#D4A24C]/50 shadow-lg shadow-[#D4A24C]/10"
@@ -262,7 +269,7 @@ export function QuickAuthSetupScreen() {
                 <div className="flex-1">
                   <div className="flex items-center justify-between">
                     <p className="text-ink font-semibold">
-                      Biometric Authentication
+                      Secure Device Unlock
                     </p>
                     {/* Toggle */}
                     <div
@@ -278,14 +285,14 @@ export function QuickAuthSetupScreen() {
                     </div>
                   </div>
                   <p className="text-ink/50 text-sm mt-0.5">
-                    Unavailable on this version. Use MPIN instead.
+                    {localAuthService.canUseDeviceUnlock() ? "Use your device fingerprint, face or screen lock." : "Not supported on this browser. Use MPIN instead."}
                   </p>
                 </div>
               </div>
               {biometricEnabled && (
                 <div className="mt-3 flex items-center gap-2 text-[#D4A24C] text-sm">
                   <Check className="w-4 h-4" />
-                  <span>Biometric enabled</span>
+                  <span>Device unlock enabled</span>
                 </div>
               )}
             </button>
@@ -558,7 +565,7 @@ export function QuickAuthSetupScreen() {
                   <Fingerprint className="w-6 h-6 text-ink" />
                 </div>
                 <div className="text-left">
-                  <p className="text-ink font-medium">Biometric Login</p>
+                  <p className="text-ink font-medium">Device Unlock</p>
                   <p className="text-ink/40 text-sm">Fingerprint / Face ID enabled</p>
                 </div>
                 <Check className="w-5 h-5 text-emerald-400 ml-auto" />

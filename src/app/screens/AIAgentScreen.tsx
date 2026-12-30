@@ -3,6 +3,7 @@ import { Send, Image, Mic, Trash2, Bot, User, TrendingUp, PiggyBank, AlertCircle
 import { aiAPI } from "../services/api";
 import { toast } from "sonner";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
+import { useNavigate } from "react-router";
 import { ChatText } from "../components/ChatText";
 
 interface Message {
@@ -10,9 +11,11 @@ interface Message {
   type: "ai" | "user";
   content: string;
   timestamp: string;
+  prefill?:any;
 }
 
 export function AIAgentScreen() {
+  const navigate=useNavigate();
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -94,6 +97,7 @@ export function AIAgentScreen() {
     },
   ]);
 
+  useEffect(()=>{let current=true;aiAPI.history().then(data=>{if(current&&data.messages.length)setMessages(data.messages.map((m,i)=>({id:i+10,type:m.role==="user"?"user":"ai",content:m.content,timestamp:""})));}).catch(()=>{});return()=>{current=false;};},[]);
   const suggestions = [
     { icon: TrendingUp, text: "Analyze my spending this month" },
     { icon: PiggyBank, text: "How can I save more?" },
@@ -126,7 +130,7 @@ export function AIAgentScreen() {
       const aiContent = response?.reply || response?.message || response?.response || response?.answer
         || (typeof response === "string" ? response : "I couldn't generate a response. Please try again.");
       setMessages(prev => prev.map(m => m.id === typingId ? {
-        ...m, content: aiContent,
+        ...m, content: aiContent,prefill:response?.addTransactionPrefill,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       } : m));
     } catch (err: any) {
@@ -139,13 +143,9 @@ export function AIAgentScreen() {
     }
   };
 
-  const handleClear = () => {
-    setMessages([{
-      id: Date.now(), type: "ai" as const,
-      content: "👋 Chat cleared! How can I help you today?",
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    }]);
-    toast.success("Chat cleared");
+  const handleClear = async () => {
+    if(isLoading||!window.confirm("Clear your Finly AI conversation history?"))return;
+    try{await aiAPI.clear();setMessages([]);toast.success("Chat history cleared");}catch(e:any){toast.error(e?.message||"Could not clear chat");}
   };
 
   return (
@@ -190,6 +190,7 @@ export function AIAgentScreen() {
                 }`}>
                   <div className="text-sm text-ink">
                     {msg.content === "Thinking..." ? <span className="animate-pulse">Thinking...</span> : <ChatText text={msg.content} />}
+                    {msg.prefill&&<button className="block mt-3 rounded-lg bg-[#D4A24C] text-black px-3 py-2 text-xs font-semibold" onClick={()=>navigate("/dashboard/add-transaction",{state:{prefill:msg.prefill}})}>Review transaction</button>}
                   </div>
                 </div>
                 {msg.timestamp && <p className="text-xs text-ink/40 mt-1 px-1">{msg.timestamp}</p>}

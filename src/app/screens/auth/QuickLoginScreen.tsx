@@ -158,6 +158,7 @@ export function QuickLoginScreen() {
 
   const mpinLength = localAuthService.getMPINLength();
   const biometricEnabled = localAuthService.isBiometricEnabled();
+  const hasPin=localAuthService.hasMPIN();
   const user = authAPI.getCurrentUser();
   const userName = user?.name?.split(" ")[0] ?? "there";
   const sessionEmail = localAuthService.getSessionEmail() || user?.email || "";
@@ -206,7 +207,8 @@ export function QuickLoginScreen() {
   }, [navigate]);
 
   const handleBiometricSuccess = useCallback(() => {
-    localAuthService.updateLastActivity();
+    if(!authAPI.isAuthenticated()||!localAuthService.isSessionValid()){navigate("/login",{replace:true});return;}
+    localAuthService.updateLastActivity(); localAuthService.markUnlocked();
     setAuthState("biometric-success");
     setTimeout(() => navigate("/dashboard"), 700);
   }, [navigate]);
@@ -279,13 +281,13 @@ export function QuickLoginScreen() {
         handleBiometricSuccess();
       } else {
         setAuthState("error");
-        setError("Biometric authentication failed. Try your PIN.");
+        setError("Device verification failed. Try MPIN or password.");
         triggerShake();
         setTimeout(() => setAuthState("idle"), 1000);
       }
     } catch {
       setAuthState("error");
-      setError("Biometric not available. Use your PIN instead.");
+      setError("Device unlock unavailable. Use MPIN or password.");
       setTimeout(() => setAuthState("idle"), 1000);
     }
   }, [authState, handleBiometricSuccess]);
@@ -365,16 +367,16 @@ export function QuickLoginScreen() {
       {/* ── PIN area ────────────────────────────────────── */}
       <div className="flex flex-col items-center px-6 flex-1">
         <p className="text-ink/50 text-sm mb-1">
-          {locked ? "PIN entry locked" : `Enter your ${mpinLength}-digit PIN`}
+          {!hasPin?"Verify your device to continue":locked ? "PIN entry locked" : `Enter your ${mpinLength}-digit PIN`}
         </p>
 
-        <PinDots
+        {hasPin && <PinDots
           length={mpinLength}
           filled={scanning || locked ? 0 : pin.length}
           error={hasError}
           success={pinSuccess}
           shake={shake}
-        />
+        />}
 
         {/* Error / Success message */}
         {locked ? (
@@ -397,7 +399,7 @@ export function QuickLoginScreen() {
         {scanning && (
           <div className="flex items-center gap-2 bg-[#D4A24C]/10 border border-[#D4A24C]/20 rounded-xl px-4 py-2.5 mb-3 w-full max-w-xs">
             <div className="w-4 h-4 border-2 border-[#D4A24C] border-t-transparent rounded-full animate-spin flex-shrink-0" />
-            <p className="text-[#D4A24C] text-sm">Verifying biometrics…</p>
+            <p className="text-[#D4A24C] text-sm">Verifying your device…</p>
           </div>
         )}
 
@@ -410,13 +412,13 @@ export function QuickLoginScreen() {
       </div>
 
       {/* ── Keypad ──────────────────────────────────────── */}
-      <div className="pb-4">
+      {hasPin && <div className="pb-4">
         <Keypad
           onPress={handleDigit}
           onDelete={handleDelete}
           disabled={scanning || pinSuccess || biometricSuccess || locked}
         />
-      </div>
+      </div>}
 
       {/* ── Biometric button ─────────────────────────────── */}
       {biometricEnabled && !locked && (
@@ -427,7 +429,7 @@ export function QuickLoginScreen() {
             success={biometricSuccess}
           />
           <p className="text-ink/40 text-xs mt-2.5">
-            {scanning ? "Scanning…" : "Use biometrics"}
+            {scanning ? "Scanning…" : "Use device unlock"}
           </p>
         </div>
       )}

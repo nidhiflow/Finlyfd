@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Plus, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, XCircle, X, Pencil, Trash2, PieChart } from "lucide-react";
 import { budgetsAPI } from "../services/api";
@@ -25,7 +25,7 @@ export function BudgetScreen() {
   const [editBudget, setEditBudget] = useState<BudgetItem | null>(null);
   const [showDelete, setShowDelete] = useState<BudgetItem | null>(null);
 
-  const { getCatsByType } = useCategoryContext();
+  const { getCatsByType, flushCategories } = useCategoryContext();
   const expenseCategories = getCatsByType('expense').map(c => ({
     id: c.id,
     name: c.name,
@@ -37,10 +37,12 @@ export function BudgetScreen() {
 
   const monthStr = `${currentDate.getFullYear()}-${(currentDate.getMonth() + 1).toString().padStart(2, "0")}`;
 
+  const loadVersion = useRef(0);
   const loadBudgets = async () => {
+    const version = ++loadVersion.current;
     setIsLoading(true);
     try {
-      const data = await budgetsAPI.get(monthStr);
+      const data = await budgetsAPI.get(monthStr, new Date(currentDate.getFullYear(),currentDate.getMonth(),1).toISOString(), new Date(currentDate.getFullYear(),currentDate.getMonth()+1,1).toISOString());
       const mapped = (data.categories || []).map((b: any) => {
         const cat = expenseCategories.find(c => c.id === b.category_id);
         return {
@@ -54,12 +56,12 @@ export function BudgetScreen() {
           icon: cat?.icon,
         };
       });
-      setBudgets(mapped);
+      if(version === loadVersion.current) setBudgets(mapped);
     } catch (error: any) {
       console.error(error);
-      toast.error(error?.message || "Failed to load budgets");
+      if(version === loadVersion.current) {setBudgets([]); toast.error(error?.message || "Failed to load budgets");}
     } finally {
-      setIsLoading(false);
+      if(version === loadVersion.current) setIsLoading(false);
     }
   };
 
@@ -82,8 +84,7 @@ export function BudgetScreen() {
   }) : null;
 
   const navigateMonth = (dir: number) => {
-    const next = new Date(currentDate);
-    next.setMonth(next.getMonth() + dir);
+    const next = new Date(currentDate.getFullYear(),currentDate.getMonth()+dir,1);
     setCurrentDate(next);
   };
 
@@ -317,19 +318,21 @@ function BudgetModal({ budget, month, categories, existingCategoryIds, onClose, 
   const [saving, setSaving] = useState(false);
 
   const isEdit = !!budget;
+  const { flushCategories } = useCategoryContext();
 
   // Show all expense categories — allow creating/editing budgets for any category
   const availableCats = categories;
 
   const handleSave = async () => {
-    if (!selectedCat || !amount || parseFloat(amount) <= 0) {
+    if (saving || !selectedCat || !amount || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
       toast.error("Please select a category and enter a valid amount");
       return;
     }
     setSaving(true);
     try {
+      await flushCategories();
       if (isEdit && budget) {
-        await budgetsAPI.update(budget.id, { amount: parseFloat(amount), category_id: selectedCat });
+        await budgetsAPI.update(budget.id, { amount: Number(amount), category_id: selectedCat, month });
         toast.success("Budget updated");
       } else {
         await budgetsAPI.save({ category_id: selectedCat, amount: parseFloat(amount), month });

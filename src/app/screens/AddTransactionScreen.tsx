@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useLocation } from "react-router";
 import { transactionsAPI, accountsAPI, aiAPI, authAPI } from "../services/api";
 import { PAYMENTS_ENABLED } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
@@ -757,6 +757,11 @@ function RepeatSelectionModal({ selected, onSelect, onClose }: { selected: strin
 export function AddTransactionScreen() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const location=useLocation();
+  const prefill=location.state?.prefill;
+  const [receiptLines,setReceiptLines]=useState<{amount:string;categoryId:string;subId:string;label:string}[]>([]);
+  const [receiptRequest,setReceiptRequest]=useState<string>("");
+  const [receiptTotal,setReceiptTotal]=useState(0);
   const [txType, setTxType] = useState<TxType>("expense");
   const [amount, setAmount] = useState("");
   const [catId, setCatId] = useState<string | null>(null);
@@ -820,7 +825,7 @@ export function AddTransactionScreen() {
         balance: parseFloat(a.balance || 0),
       }));
       setACCOUNTS(mapped);
-      if (mapped.length > 0 && !accId) setAccId(mapped[0].id);
+      if (mapped.length > 0 && !accId) setAccId(mapped.some((a:Acc)=>a.id===prefill?.account_id)?prefill.account_id:mapped[0].id);
       if (mapped.length > 1 && !toAccId) setToAccId(mapped[mapped.length - 1].id);
     }).catch((err) => {
       console.error(err);
@@ -828,6 +833,12 @@ export function AddTransactionScreen() {
     }).finally(() => setLoadingAccounts(false));
   }, []);
 
+  useEffect(()=>{
+    if(id||!prefill||!["income","expense"].includes(prefill.type))return;
+    setTxType(prefill.type);setAmount(String(prefill.amount||""));setCatId(prefill.category_id||null);
+    setSubId(null);setNote(prefill.note||"");
+    if(typeof prefill.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(prefill.date)){const [y,m,d]=prefill.date.split("-").map(Number);setDate(new Date(y,m-1,d,12));}
+  },[id]);
   // ─── Load transaction in edit mode ──────────────────────────────────────────
   useEffect(() => {
     if (!id) return;
@@ -935,7 +946,7 @@ export function AddTransactionScreen() {
   // ── Switch transaction type & reset category selection ──
   // When switching types, clear category/subcategory to prevent type mismatch
   const switchType = (t: TxType) => {
-    setTxType(t); resetCat(); setErrors({});
+    setTxType(t); resetCat(); setErrors({}); setReceiptLines([]);
   };
 
   const validate = () => {
@@ -944,7 +955,11 @@ export function AddTransactionScreen() {
     if (!accId) e.account = "Select an account";
     if (recurring && recurEndType === "on_date" && (!recurEndDate || new Date(recurEndDate).setHours(23,59,59,999) < date.getTime())) e.repeat = "Select an end date on or after the transaction date";
     if (recurring && recurEndType === "after_n" && (!Number.isInteger(Number(recurOccurrences)) || Number(recurOccurrences) < 1 || Number(recurOccurrences) > 10000)) e.repeat = "Enter a repeat count from 1 to 10000";
-    if (txType !== "transfer") {
+    if(receiptLines.length){
+      if(recurring||txType==="transfer"||id)e.receipt="Split receipts cannot be recurring or edited as a single transaction";
+      else if(receiptLines.some(line=>!Number.isFinite(Number(line.amount))||Number(line.amount)<=0||!/^\d+(?:\.\d{0,2})?$/.test(line.amount)||!cats.some(c=>c.id===line.categoryId&&(!c.subs.length||c.subs.some(sub=>sub.id===line.subId)))))e.receipt="Review each receipt amount, category and subcategory";
+      else if(receiptLines.reduce((sum,line)=>sum+Math.round(Number(line.amount)*100),0)!==Math.round(receiptTotal*100)||Math.round(Number(amount)*100)!==Math.round(receiptTotal*100))e.receipt="Receipt entries must add up to the printed total";
+    } else if (txType !== "transfer") {
       if (!catId) e.cat = "Please select a category";
       else if (selectedCat?.subs.length && !subId) e.sub = "Please select a subcategory";
       // Ensure category type matches transaction type
@@ -992,7 +1007,9 @@ export function AddTransactionScreen() {
         reminder_days_before: recurring ? recurReminder : null
       };
 
-      if (id) {
+      if(receiptLines.length){
+        await transactionsAPI.createBatch(receiptRequest,receiptLines.map(line=>({...payload,amount:Number(line.amount),category_id:line.categoryId,subcategoryId:line.subId||null,note:[note,line.label].filter(Boolean).join(" · "),is_recurring:false,repeat_frequency:null})));
+      } else if (id) {
         await transactionsAPI.update(id, payload);
       } else {
         await transactionsAPI.create(payload);
@@ -1033,6 +1050,7 @@ export function AddTransactionScreen() {
     setAiScan(true);
     try {
       const result = await aiAPI.scanReceipt(base64Data);
+      setReceiptLines([]);
       if (result.amount) {
         const cleaned = parseFloat(String(result.amount).replace(/[^0-9.]/g, ""));
         if (cleaned > 0) setAmount(String(cleaned));
@@ -1040,7 +1058,8 @@ export function AddTransactionScreen() {
       if (result.note) setNote(result.note);
       if (result.date) {
         // An unparseable AI date would make date.toISOString() throw on save.
-        const d = new Date(result.date);
+        const [y,m,day] = String(result.date).split("-").map(Number);
+        const d = new Date(y,m-1,day,12);
         if (!isNaN(d.getTime())) setDate(d);
       }
 
@@ -1050,6 +1069,12 @@ export function AddTransactionScreen() {
       if (targetType !== txType) setTxType(targetType);
 
       const categorySuggestion = result.category_suggestion || (result.entries && result.entries[0]?.category_suggestion);
+      if(Array.isArray(result.entries)&&result.entries.length>1&&!id){
+        const categories=getCatsByType(targetType==="income"?"income":"expense");
+        setRecurring(false);setReceiptRequest(crypto.randomUUID());setReceiptTotal(Number(result.amount));
+        setReceiptLines(result.entries.map((entry:any)=>{const label=String(entry.category_suggestion||"");const normalized=label.toLowerCase();const c=categories.find(cat=>cat.name.toLowerCase()===normalized||cat.subs.some(sub=>sub.name.toLowerCase()===normalized));const sub=c?.subs.find(sub=>sub.name.toLowerCase()===normalized);return {amount:String(entry.amount),categoryId:c?.id||"",subId:sub?.id||"",label};}));
+        toast.info("Review every receipt line before saving.");return;
+      }
       {
         const targetCats = getCatsByType(targetType === "income" ? "income" : "expense");
 
@@ -1078,11 +1103,10 @@ export function AddTransactionScreen() {
 
         // The AI can suggest a category (e.g. "Other") that has no equivalent in
         // this app's category list, leaving catId unset and silently blocking Save.
-        // Fall back to the first available category so the scan always produces a
-        // saveable transaction; the user can still change it before saving.
+        // Require review rather than auto-selecting an unrelated category.
         if (!matchedCat && targetCats.length > 0) {
-          matchedCat = targetCats[0];
-          toast.info("Couldn't match an exact category — please double-check before saving.");
+          setCatId(null);setSubId(null);
+          toast.info("Choose the correct category before saving.");
         }
 
         if (matchedCat) {
@@ -1093,7 +1117,7 @@ export function AddTransactionScreen() {
             setSubId(matchedSub.id);
             setErrors(errs => ({ ...errs, sub: undefined! }));
           } else if (matchedCat.subs && matchedCat.subs.length > 0) {
-            setSubId(matchedCat.subs[0].id);
+            setSubId(null);
             setErrors(errs => ({ ...errs, sub: undefined! }));
           } else {
             setSubId(null);
@@ -1425,6 +1449,16 @@ export function AddTransactionScreen() {
           </motion.button>
         )}
 
+        {receiptLines.length>0&&<section className="mx-4 mb-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface)] p-4 space-y-3">
+          <div className="flex items-center justify-between"><strong className="text-sm">Review {receiptLines.length} receipt entries</strong><button className="text-xs text-ink/60" onClick={()=>setReceiptLines([])}>Use single total</button></div>
+          <p className="text-xs text-ink/60">Printed total ₹{receiptTotal.toLocaleString("en-IN")} · Entries ₹{receiptLines.reduce((sum,l)=>sum+Number(l.amount||0),0).toLocaleString("en-IN")}. All entries use the selected account and date.</p>
+          {receiptLines.map((line,i)=>{const category=cats.find(c=>c.id===line.categoryId);return <div key={i} className="border-t border-[var(--divider)] pt-3 space-y-2">
+            <label className="block text-xs text-ink/60">{line.label}</label>
+            <input aria-label={"Receipt entry "+(i+1)+" amount"} type="number" min="0.01" step="0.01" className="w-full rounded-lg bg-[var(--bg-deep)] p-2" value={line.amount} onChange={e=>setReceiptLines(lines=>lines.map((l,j)=>j===i?{...l,amount:e.target.value}:l))}/>
+            <select aria-label={"Receipt entry "+(i+1)+" category"} className="w-full rounded-lg bg-[var(--bg-deep)] p-2" value={line.categoryId} onChange={e=>setReceiptLines(lines=>lines.map((l,j)=>j===i?{...l,categoryId:e.target.value,subId:""}:l))}><option value="">Select category</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            {category&&category.subs.length>0&&<select aria-label={"Receipt entry "+(i+1)+" subcategory"} className="w-full rounded-lg bg-[var(--bg-deep)] p-2" value={line.subId} onChange={e=>setReceiptLines(lines=>lines.map((l,j)=>j===i?{...l,subId:e.target.value}:l))}><option value="">Select subcategory</option>{category.subs.map(sub=><option key={sub.id} value={sub.id}>{sub.name}</option>)}</select>}
+          </div>;})}
+        </section>}
         {/* ── Spacer to push actions to bottom ── */}
         <div className="flex-1 min-h-[8px]" />
 
@@ -1469,6 +1503,7 @@ export function AddTransactionScreen() {
                  "Detailed recurring forecasts & calendars",
                  "Manage active repeat schedules in one place"
                ])) return;
+               if(receiptLines.length){toast.info("Split receipts cannot repeat");return;}
                setRecurring(!recurring);
            }}
               className="px-4 bg-[var(--surface)] rounded-[14px] flex items-center justify-center transition-colors"

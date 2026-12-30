@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { savingsGoalsAPI } from "../services/api";
+import { useState, useEffect, useRef } from "react";
+import { savingsGoalsAPI, accountsAPI } from "../services/api";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Plus, Target, Calendar, ArrowLeft, X, Check,
@@ -22,6 +22,8 @@ interface Goal {
   trackingMode: "Manual" | "Auto";
   type: "one-time" | "recurring" | "long-term";
   linkedAccount: string;
+  linkedAccountName?: string;
+  autoTrackingAvailable?: boolean;
   carryForward: boolean;
   notes: string;
   status: "active" | "paused" | "completed" | "archived";
@@ -54,7 +56,7 @@ const GOAL_ICONS = [
   { id: "award", icon: Award },
 ];
 const getIcon = (id: string) => GOAL_ICONS.find(i => i.id === id)?.icon || Target;
-const ACCOUNTS = ["HDFC Savings","SBI Salary A/C","ICICI Credit Card","Cash Wallet"];
+type GoalAccount = { id: string; name: string };
 const GOAL_COLORS = ["#D4A24C","#D4A24C","#22C55E","#FFA500","#F72585","#FFB703","#4895EF","#EF4444"];
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────
@@ -62,29 +64,32 @@ const fmtINR = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const pct = (saved: number, target: number) => target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0;
 
 // ─── Goal Form Modal ────────────────────────────────────────────────────────────
-function GoalFormModal({ goal, onSave, onClose }: {
-  goal?: Goal | null; onSave: (g: Partial<Goal>) => void; onClose: () => void;
+function GoalFormModal({ goal, accounts, onSave, onClose }: {
+  goal?: Goal | null; accounts: GoalAccount[]; onSave: (g: Partial<Goal>) => Promise<boolean>; onClose: () => void;
 }) {
   const [name, setName] = useState(goal?.name || "");
   const [iconId, setIconId] = useState(goal?.emoji || "target");
   const [target, setTarget] = useState(goal?.target?.toString() || "");
   const [saved, setSaved] = useState(goal?.saved?.toString() || "0");
-  const [targetDate, setTargetDate] = useState(goal?.targetDate || "Dec 2026");
+  const [targetDate, setTargetDate] = useState(goal?.targetDate || "");
   const [type, setType] = useState<Goal["type"]>(goal?.type || "one-time");
   const [trackingMode, setTrackingMode] = useState<Goal["trackingMode"]>(goal?.trackingMode || "Manual");
-  const [linkedAccount, setLinkedAccount] = useState(goal?.linkedAccount || ACCOUNTS[0]);
+  const [linkedAccount, setLinkedAccount] = useState(accounts.some(a=>a.id===goal?.linkedAccount) ? goal!.linkedAccount : "");
   const [carryForward, setCarryForward] = useState(goal?.carryForward ?? false);
   const [notes, setNotes] = useState(goal?.notes || "");
   const [color, setColor] = useState(goal?.color || GOAL_COLORS[0]);
   const [showIcons, setShowIcons] = useState(false);
 
-  const handleSave = () => {
-    if (!name.trim() || !target) { toast.error("Name and target amount are required"); return; }
-    onSave({
+  const [saving,setSaving] = useState(false);
+  const handleSave = async () => {
+    if (saving) return;
+    if (!name.trim() || !Number.isFinite(Number(target)) || Number(target)<=0 || !Number.isFinite(Number(saved)) || Number(saved)<0 || (trackingMode==="Auto"&&!linkedAccount)) { toast.error("Enter a valid target, saved amount and linked account for automatic tracking"); return; }
+    setSaving(true);
+    try { await onSave({
       name: name.trim(), emoji: iconId, target: parseFloat(target), saved: parseFloat(saved || "0"),
       targetDate, type, trackingMode, linkedAccount, carryForward, notes, color,
-      startDate: goal?.startDate || new Date().toLocaleDateString("en-IN", { month: "short", year: "numeric" }),
-    });
+      startDate: goal?.startDate || new Date().toISOString().slice(0,10),
+    }); } finally { setSaving(false); }
   };
 
   const inputCls = "w-full bg-ink/5 border border-ink/10 rounded-xl px-4 py-3 text-ink placeholder:text-ink/30 focus:outline-none focus:border-[#D4A24C] transition-colors";
@@ -202,21 +207,21 @@ function GoalFormModal({ goal, onSave, onClose }: {
             <label className={labelCls}>Linked Account</label>
             <select className={inputCls} value={linkedAccount} onChange={e => setLinkedAccount(e.target.value)}
               style={{ fontSize: 14, colorScheme: "dark" }}>
-              {ACCOUNTS.map(a => <option key={a} value={a}>{a}</option>)}
+              <option value="">No linked account</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </div>
 
           {/* Target Date */}
           <div>
             <label className={labelCls}>Target Date</label>
-            <input className={inputCls} placeholder="e.g. Dec 2026" value={targetDate} onChange={e => setTargetDate(e.target.value)} style={{ fontSize: 14 }} />
+            <input className={inputCls} placeholder="e.g. 2027-12-31" value={targetDate} onChange={e => setTargetDate(e.target.value)} style={{ fontSize: 14 }} />
           </div>
 
           {/* Carry Forward Toggle */}
           <div className="flex items-center justify-between py-2">
             <div>
               <p className="text-ink/70 text-sm font-medium">Carry Forward</p>
-              <p className="text-ink/30 text-xs">Roll over unmet savings to next period</p>
+              <p className="text-ink/30 text-xs">Preference for recurring goals; does not schedule a transfer</p>
             </div>
             <button onClick={() => setCarryForward(!carryForward)}
               className="w-12 h-7 rounded-full flex items-center transition-colors px-0.5"
@@ -233,10 +238,11 @@ function GoalFormModal({ goal, onSave, onClose }: {
           </div>
         </div>
 
+        <p className="text-xs text-ink/50 mt-4">Records progress only. It does not move or deduct money from your account.</p>
         <div className="flex gap-3 mt-6">
           <motion.button whileTap={{scale:0.95}} onClick={onClose}
             className="flex-1 py-3.5 rounded-xl bg-ink/5 text-ink/50 text-sm font-medium">Cancel</motion.button>
-          <motion.button whileTap={{scale:0.95}} onClick={handleSave}
+          <motion.button whileTap={{scale:0.95}} onClick={handleSave} disabled={saving}
             className="flex-1 py-3.5 rounded-xl text-ink text-sm font-semibold shadow-lg shadow-[#D4A24C]/30"
             style={{ background: "linear-gradient(135deg,#D4A24C,#D4A24C)" }}>
             {goal ? "Update Goal" : "Create Goal"}
@@ -248,12 +254,14 @@ function GoalFormModal({ goal, onSave, onClose }: {
 }
 
 // ─── Record Savings Modal ───────────────────────────────────────────────────────
-function RecordSavingsModal({ goal, onSave, onClose }: {
-  goal: Goal; onSave: (amount: number, note: string, account: string) => void; onClose: () => void;
+function RecordSavingsModal({ goal, accounts, onSave, onClose }: {
+  goal: Goal; accounts: GoalAccount[]; onSave: (amount: number, note: string, account: string, requestId: string) => Promise<void>; onClose: () => void;
 }) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [account, setAccount] = useState(goal.linkedAccount);
+  const [account, setAccount] = useState(accounts.some(a=>a.id===goal.linkedAccount)?goal.linkedAccount:"");
+  const [saving,setSaving] = useState(false);
+  const requestId = useRef(crypto.randomUUID());
 
   const inputCls = "w-full bg-ink/5 border border-ink/10 rounded-xl px-4 py-3 text-ink placeholder:text-ink/30 focus:outline-none focus:border-[#D4A24C] transition-colors";
 
@@ -286,7 +294,7 @@ function RecordSavingsModal({ goal, onSave, onClose }: {
           <div>
             <label className="text-ink/60 text-xs mb-1.5 block">From Account</label>
             <select className={inputCls} value={account} onChange={e => setAccount(e.target.value)} style={{ fontSize: 14, colorScheme: "dark" }}>
-              {ACCOUNTS.map(a => <option key={a} value={a}>{a}</option>)}
+              <option value="">Not specified</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </div>
           <div>
@@ -299,9 +307,10 @@ function RecordSavingsModal({ goal, onSave, onClose }: {
           <motion.button whileTap={{scale:0.95}} onClick={onClose}
             className="flex-1 py-3 rounded-xl bg-ink/5 text-ink/50 text-sm font-medium">Cancel</motion.button>
           <motion.button whileTap={{scale:0.95}}
-            onClick={() => {
-              if (!amount || parseFloat(amount) <= 0) { toast.error("Enter a valid amount"); return; }
-              onSave(parseFloat(amount), note, account);
+            disabled={saving} onClick={async () => {
+              if(saving) return;
+              if (!Number.isFinite(Number(amount)) || Number(amount)<=0) { toast.error("Enter a valid amount"); return; }
+              setSaving(true); try { await onSave(Number(amount), note, account,requestId.current); } finally { setSaving(false); }
             }}
             className="flex-1 py-3 rounded-xl text-ink text-sm font-semibold shadow-lg shadow-[#D4A24C]/30"
             style={{ background: "linear-gradient(135deg,#D4A24C,#D4A24C)" }}>
@@ -314,8 +323,8 @@ function RecordSavingsModal({ goal, onSave, onClose }: {
 }
 
 // ─── Goal Detail View ───────────────────────────────────────────────────────────
-function GoalDetail({ goal, onBack, onRecordSavings, onDelete }: {
-  goal: Goal; onBack: () => void; onRecordSavings: () => void; onDelete: () => void;
+function GoalDetail({ goal, onBack, onRecordSavings, onDelete, onEdit, onTogglePause }: {
+  goal: Goal; onBack: () => void; onRecordSavings: () => void; onDelete: () => void; onEdit:()=>void; onTogglePause:()=>void;
 }) {
   const progress = pct(goal.saved, goal.target);
   const remaining = Math.max(0, goal.target - goal.saved);
@@ -347,10 +356,11 @@ function GoalDetail({ goal, onBack, onRecordSavings, onDelete }: {
           </div>
           <div className="flex-1">
             <h2 className="text-ink font-bold text-lg">{goal.name}</h2>
-            <p className="text-ink/40 text-xs">{goal.type.replace("-", " ")} · {goal.trackingMode} · {goal.linkedAccount}</p>
+            <p className="text-ink/40 text-xs">{goal.type.replace("-", " ")} · {goal.trackingMode} · {goal.linkedAccountName || "No linked account"}</p>
           </div>
         </div>
 
+        {goal.autoTrackingAvailable===false&&<p className="mb-3 text-xs text-amber-700">Automatic tracking is paused until you link a valid account in Edit Goal.</p>}
         <div className="flex items-end justify-between mb-3">
           <div>
             <p className="text-ink/40 text-xs">Saved</p>
@@ -379,11 +389,13 @@ function GoalDetail({ goal, onBack, onRecordSavings, onDelete }: {
 
       {/* Quick Actions */}
       <div className="flex gap-2 mb-4">
-        <motion.button whileTap={{scale:0.95}} onClick={onRecordSavings}
+        <motion.button whileTap={{scale:0.95}} onClick={onRecordSavings} disabled={goal.trackingMode==="Auto"||goal.status!=="active"}
           className="flex-1 py-3 rounded-xl text-ink text-sm font-semibold flex items-center justify-center gap-2"
           style={{ background: "linear-gradient(135deg,#D4A24C,#D4A24C)", boxShadow: "0 4px 16px rgba(212,162,76,0.3)" }}>
-          <Plus className="w-4 h-4" /> Record Savings
+          <Plus className="w-4 h-4" /> {goal.trackingMode==="Auto"?"Tracks account balance":goal.status!=="active"?"Goal paused":"Record Savings"}
         </motion.button>
+        <button onClick={onEdit} aria-label="Edit goal" className="w-12 rounded-xl bg-ink/5 flex items-center justify-center"><Edit3 className="w-4 h-4"/></button>
+        {["active","paused"].includes(goal.status)&&<button onClick={onTogglePause} aria-label={goal.status==="paused"?"Resume goal":"Pause goal"} className="w-12 rounded-xl bg-ink/5 flex items-center justify-center">{goal.status==="paused"?<Play className="w-4 h-4"/>:<Pause className="w-4 h-4"/>}</button>}
         <motion.button whileTap={{scale:0.95}} onClick={onDelete}
           className="w-12 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/20 flex items-center justify-center">
           <Trash2 className="w-4 h-4 text-[#EF4444]" />
@@ -416,7 +428,7 @@ function GoalDetail({ goal, onBack, onRecordSavings, onDelete }: {
           <p className="text-ink/25 text-xs text-center py-4">No contributions yet</p>
         ) : (
           <div className="space-y-2">
-            {goal.contributions.slice().reverse().map(c => (
+            {goal.contributions.map(c => (
               <div key={c.id} className="flex items-center justify-between py-2 border-b border-ink/[0.04] last:border-0">
                 <div>
                   <p className="text-ink/70 text-xs font-medium">{c.note || "Savings"}</p>
@@ -480,6 +492,7 @@ function GoalCard({ goal, onClick }: { goal: Goal; onClick: () => void }) {
 // ─── Main Screen ────────────────────────────────────────────────────────────────
 export function GoalsScreen() {
   const [goals, setGoals] = useState<Goal[]>([]);
+  const [accounts,setAccounts] = useState<GoalAccount[]>([]);
   const [tab, setTab] = useState<"active" | "completed">("active");
   const [searchQuery, setSearchQuery] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -493,19 +506,20 @@ export function GoalsScreen() {
   const loadGoals = async () => {
     setIsLoading(true);
     try {
-      const data = await savingsGoalsAPI.getAll();
+      const [data,accountData] = await Promise.all([savingsGoalsAPI.getAll(),accountsAPI.getAll()]);
+      setAccounts(accountData.map((a:any)=>({id:a.id,name:a.name})));
       const mapped = data.map((g: any) => ({
         id: g.id,
         name: g.name,
         emoji: g.emoji || "target",
         target: parseFloat(g.target_amount || "0"),
         saved: parseFloat(g.current_amount || "0"),
-        targetDate: g.target_date || "Dec 2026",
-        startDate: g.start_date || "Apr 2026",
+        targetDate: g.target_date || "",
+        startDate: g.start_date || "",
         color: g.color || "#D4A24C",
         trackingMode: g.tracking_mode || "Manual",
         type: g.type || "one-time",
-        linkedAccount: g.linked_account || ACCOUNTS[0],
+        linkedAccount: g.linked_account || "", linkedAccountName:g.linked_account_name || "", autoTrackingAvailable:g.auto_tracking_available,
         carryForward: g.carry_forward || false,
         notes: g.notes || "",
         status: g.status || "active",
@@ -524,8 +538,8 @@ export function GoalsScreen() {
     loadGoals();
   }, []);
 
-  const activeGoals = goals.filter(g => g.status === "active" || g.status === "paused");
-  const completedGoals = goals.filter(g => g.status === "completed" || g.saved >= g.target);
+  const completedGoals = goals.filter(g => g.status !== "archived" && (g.status === "completed" || (g.target>0&&g.saved>=g.target)));
+  const activeGoals = goals.filter(g => (g.status==="active"||g.status==="paused") && !completedGoals.some(c=>c.id===g.id));
 
   const displayedGoals = (tab === "active" ? activeGoals : completedGoals)
     .filter(g => !searchQuery || g.name.toLowerCase().includes(searchQuery.toLowerCase()));
@@ -566,28 +580,25 @@ export function GoalsScreen() {
         });
         toast.success("Goal created!");
       }
-      loadGoals();
-    } catch (e) {
-      console.error(e);
-      toast.error("Failed to save goal");
+      await loadGoals();
+      setShowForm(false); setEditGoal(null); return true;
+    } catch (e:any) {
+      toast.error(e?.message || "Failed to save goal"); return false;
     }
-    setShowForm(false);
-    setEditGoal(null);
   };
 
-  const handleRecordSavings = async (goalId: string, amount: number, note: string, account: string) => {
+  const handleRecordSavings = async (goalId: string, amount: number, note: string, account: string, requestId: string) => {
     try {
-      await savingsGoalsAPI.recordSavings(goalId, amount);
+      await savingsGoalsAPI.recordSavings(goalId, amount,note,account,requestId);
       toast.success(`${fmtINR(amount)} added to goal!`);
-      loadGoals();
-    } catch (e) {
-      console.error(e);
-      toast.error("Failed to record savings");
+      await loadGoals(); setSavingsGoal(null);
+    } catch (e:any) {
+      toast.error(e?.message || "Failed to record savings");
     }
-    setSavingsGoal(null);
   };
 
   const handleDeleteGoal = async (goal: Goal) => {
+    if(!window.confirm("Delete this goal and contribution history? Your account transactions are not affected."))return;
     try {
       await savingsGoalsAPI.delete(goal.id);
       toast.success("Goal deleted");
@@ -617,14 +628,16 @@ export function GoalsScreen() {
             onBack={() => setDetailGoal(null)}
             onRecordSavings={() => setSavingsGoal(latestGoal)}
             onDelete={() => handleDeleteGoal(latestGoal)}
+            onEdit={()=>{setEditGoal(latestGoal);setShowForm(true);setDetailGoal(null);}}
+            onTogglePause={async()=>{try{await savingsGoalsAPI.update(latestGoal.id,{status:latestGoal.status==="paused"?"active":"paused"});await loadGoals();}catch(e:any){toast.error(e?.message||"Could not change goal status");}}}
           />
         </AnimatePresence>
 
         <AnimatePresence>
           {savingsGoal && (
             <RecordSavingsModal
-              goal={savingsGoal}
-              onSave={(amt, note, acc) => handleRecordSavings(savingsGoal.id, amt, note, acc)}
+              goal={savingsGoal} accounts={accounts}
+              onSave={(amt, note, acc, requestId) => handleRecordSavings(savingsGoal.id, amt, note, acc,requestId)}
               onClose={() => setSavingsGoal(null)}
             />
           )}
@@ -646,7 +659,7 @@ export function GoalsScreen() {
             {[
               { label: "Total Target", value: fmtINR(totalTarget), color: "var(--ink)" },
               { label: "Total Saved", value: fmtINR(totalSaved), color: "#22C55E" },
-              { label: "Monthly Contribution", value: `${fmtINR(activeGoals.reduce((s,g) => s + (g.contributions.length > 0 ? g.contributions[g.contributions.length-1].amount : 0), 0))}`, color: "var(--ink)" },
+              { label: "Monthly Contribution", value: `${fmtINR(goals.reduce((s,g) => s + g.contributions.filter(c=>new Date(c.date).getFullYear()===new Date().getFullYear()&&new Date(c.date).getMonth()===new Date().getMonth()).reduce((total,c)=>total+c.amount,0),0))}`, color: "var(--ink)" },
             ].map(s => (
               <div key={s.label}>
                 <p className="text-ink/35 text-[10px] uppercase mb-1">{s.label}</p>
@@ -748,15 +761,15 @@ export function GoalsScreen() {
       <AnimatePresence>
         {(showForm || editGoal) && (
           <GoalFormModal
-            goal={editGoal}
+            goal={editGoal} accounts={accounts}
             onSave={handleSaveGoal}
             onClose={() => { setShowForm(false); setEditGoal(null); }}
           />
         )}
         {savingsGoal && (
           <RecordSavingsModal
-            goal={savingsGoal}
-            onSave={(amt, note, acc) => handleRecordSavings(savingsGoal.id, amt, note, acc)}
+            goal={savingsGoal} accounts={accounts}
+            onSave={(amt, note, acc, requestId) => handleRecordSavings(savingsGoal.id, amt, note, acc,requestId)}
             onClose={() => setSavingsGoal(null)}
           />
         )}
