@@ -13,7 +13,7 @@ import {
   Repeat, ChevronDown, ChevronLeft, ChevronRight,
   Plus, Pencil, Trash2, Check, X, Bell, Star,
   Calculator, Calendar, Zap, Sparkles, Clock,
-  ArrowDownCircle, ArrowUpCircle, RefreshCw, CalendarClock, Hourglass, FileText, MinusCircle, MoreHorizontal,
+  ArrowDownCircle, ArrowUpCircle, RefreshCw, CalendarClock, Hourglass, FileText,
 } from "lucide-react";
 
 // ─── Single Source of Truth ────────────────────────────────────────────────────
@@ -880,7 +880,6 @@ export function AddTransactionScreen() {
   const selectedAcc:Acc = ACCOUNTS.find(a => a.id === accId) || { id: '', name: loadingAccounts ? 'Loading...' : 'Select Account', emoji: '🏦', type: '', color: '#4895EF', balance: 0 };
   const selectedTo = ACCOUNTS.find(a => a.id === toAccId);
   const methods=selectedAcc.id?availablePaymentMethods(selectedAcc.type,selectedAcc.paymentModes):[];
-  const visibleMethods=paymentMethod&&!methods.includes(paymentMethod)?[...methods,paymentMethod]:methods;
   const recentIds = txType === "income" ? RECENT_INCOME_IDS : RECENT_IDS;
   const recentCats = cats.filter(c => recentIds.includes(c.id));
 
@@ -962,7 +961,7 @@ export function AddTransactionScreen() {
     const d={requestId,txType,amount,catId,subId,accId,toAccId,paymentMethod,date:date.toISOString(),note,recurring,title,recurFreq,recurInterval,recurDayOfMonth,recurEndType,recurEndDate:recurEndDate?.toISOString(),recurOccurrences,recurAutoCreate,recurReminder};
     try{localStorage.setItem(draftKey,JSON.stringify(d));setDraft(d);toast.info("Draft saved on this device. Not synced.");}catch{toast.error("Device storage is unavailable. Keep this screen open.");}
   };
-  const resumeDraft=()=>{if(!draft)return;setRequestId(draft.requestId);setTxType(draft.txType);setAmount(draft.amount);setCatId(draft.catId);setSubId(draft.subId);setAccId(draft.accId);setToAccId(draft.toAccId);setPaymentMethod(draft.paymentMethod);setDate(new Date(draft.date));setNote(draft.note);setRecurring(draft.recurring);setTitle(draft.title);setRecurFreq(draft.recurFreq);setRecurInterval(draft.recurInterval);setRecurDayOfMonth(draft.recurDayOfMonth);setRecurEndType(draft.recurEndType);setRecurEndDate(draft.recurEndDate?new Date(draft.recurEndDate):null);setRecurOccurrences(draft.recurOccurrences);setRecurAutoCreate(draft.recurAutoCreate);setRecurReminder(draft.recurReminder);setAdvanced(Boolean(draft.recurring||draft.note));setDraft(null);};
+  const resumeDraft=()=>{if(!draft)return;setRequestId(draft.requestId);setTxType(draft.txType);setAmount(draft.amount);setCatId(draft.catId);setSubId(draft.subId);setAccId(draft.accId);setToAccId(draft.toAccId);setPaymentMethod(availablePaymentMethods(ACCOUNTS.find(a=>a.id===draft.accId)?.type||"").includes(draft.paymentMethod as PaymentMethod)?draft.paymentMethod:"");setDate(new Date(draft.date));setNote(draft.note);setRecurring(draft.recurring);setTitle(draft.title);setRecurFreq(draft.recurFreq);setRecurInterval(draft.recurInterval);setRecurDayOfMonth(draft.recurDayOfMonth);setRecurEndType(draft.recurEndType);setRecurEndDate(draft.recurEndDate?new Date(draft.recurEndDate):null);setRecurOccurrences(draft.recurOccurrences);setRecurAutoCreate(draft.recurAutoCreate);setRecurReminder(draft.recurReminder);setAdvanced(Boolean(draft.recurring||draft.note));setDraft(null);};
   const handleSave = async () => {
     if (saving || saved) return;
     if(draft){toast.info("Resume or discard your saved draft first.");return;}
@@ -1414,9 +1413,9 @@ export function AddTransactionScreen() {
         <div className="rounded-[14px] p-3 bg-[var(--surface)]">
           <fieldset disabled={!selectedAcc.id}>
             <legend className="block text-xs text-[var(--ink-muted)] mb-2">Payment method (optional)</legend>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {([...visibleMethods, ""] as (PaymentMethod | "")[]).map(method => {
-                const MethodIcon = {upi:Smartphone,netbanking:Landmark,card:CreditCard,cheque:FileText,cash:Banknote,other:MoreHorizontal,"":MinusCircle}[method];
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {methods.map(method => {
+                const MethodIcon = {upi:Smartphone,netbanking:Landmark,card:CreditCard,cheque:FileText,cash:Banknote,other:FileText}[method];
                 const chosen = paymentMethod === method;
                 return (
                   <label key={method || "none"} className="relative cursor-pointer">
@@ -1424,7 +1423,7 @@ export function AddTransactionScreen() {
                       onChange={() => setPaymentMethod(method)} className="peer sr-only" />
                     <span className="flex min-h-[82px] flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-3 text-sm font-semibold text-center border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)] hover:border-[var(--income)] peer-checked:border-[var(--income)] peer-checked:bg-[var(--income-chip)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--income)] peer-disabled:opacity-50">
                       <MethodIcon aria-hidden="true" className="h-5 w-5" style={{color:chosen?"var(--income)":"var(--ink-muted)"}} />
-                      <span>{method ? PAYMENT_METHODS.find(p => p.id === method)?.label : "Not specified"}</span>
+                      <span>{PAYMENT_METHODS.find(p => p.id === method)?.label}</span>
                       <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center rounded-full border" style={{borderColor:chosen?"var(--income)":"var(--ink-faint)",color:"var(--income)"}}>
                         {chosen&&<Check className="h-3 w-3"/>}
                       </span>
@@ -1434,7 +1433,7 @@ export function AddTransactionScreen() {
               })}
             </div>
           </fieldset>
-          {selectedAcc.id&&isLegacyDigitalAccount(selectedAcc.type)?<p className="text-xs text-[var(--ink-muted)] mt-2">Existing digital-account entry. Select the actual bank account to reconcile it.</p>:selectedAcc.id&&methods.length===0?<p className="text-xs text-[var(--ink-muted)] mt-2">Set payment methods in Accounts if you want to record one.</p>:null}
+          {selectedAcc.id&&isLegacyDigitalAccount(selectedAcc.type)?<p className="text-xs text-[var(--ink-muted)] mt-2">Existing digital-account entry. Select the actual bank account to reconcile it.</p>:id&&paymentMethod&&!methods.includes(paymentMethod)?<p className="text-xs text-[var(--ink-muted)] mt-2">Previously recorded payment method: {PAYMENT_METHODS.find(p=>p.id===paymentMethod)?.label}. It will be preserved unless you choose a new method.</p>:null}
         </div>
 
         {/* ── Transfer To Account (replaces Date in the grid layout if transfer, or adds new row) ── */}
