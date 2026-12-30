@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+const read = path => readFileSync(path, 'utf8');
+const worker = read('dist/sw.js');
+assert.match(worker, /NetworkFirst/);
+assert.match(worker, /finly-navigation-v2/);
+assert.doesNotMatch(worker, /NavigationRoute\(/);
+assert.doesNotMatch(worker, /url:"[^"]*\.html"/, 'HTML must not be served from the immutable precache');
+assert.match(worker, /NetworkOnly/, 'Private API responses must remain network only');
+const chunk = readdirSync('dist/assets').find(file => /^AddTransactionScreen-.*\.js$/.test(file));
+assert.ok(chunk, 'Missing transaction screen chunk');
+const screen = read('dist/assets/' + chunk);
+assert.match(screen, /type:"radio",name:"transaction-payment-method"/, 'Single-choice payment button group missing');
+assert.doesNotMatch(screen, /id:"transaction-payment-method"/, 'Old payment dropdown must not remain');
+console.log('Release artifact verified: network-first HTML, network-only API, single-select payment buttons');

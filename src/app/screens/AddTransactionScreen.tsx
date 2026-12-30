@@ -13,7 +13,7 @@ import {
   Repeat, ChevronDown, ChevronLeft, ChevronRight,
   Plus, Pencil, Trash2, Check, X, Bell, Star,
   Calculator, Calendar, Zap, Sparkles, Clock,
-  ArrowDownCircle, ArrowUpCircle, RefreshCw, CalendarClock, Hourglass,
+  ArrowDownCircle, ArrowUpCircle, RefreshCw, CalendarClock, Hourglass, FileText, MinusCircle, MoreHorizontal,
 } from "lucide-react";
 
 // ─── Single Source of Truth ────────────────────────────────────────────────────
@@ -1415,16 +1415,23 @@ export function AddTransactionScreen() {
           <fieldset disabled={!selectedAcc.id}>
             <legend className="block text-xs text-[var(--ink-muted)] mb-2">Payment method (optional)</legend>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {(["", ...visibleMethods] as (PaymentMethod | "")[]).map(method => (
-                <label key={method || "none"} className="relative cursor-pointer">
-                  <input type="radio" name="transaction-payment-method" value={method} checked={paymentMethod === method}
-                    onChange={() => setPaymentMethod(method)} className="peer sr-only" />
-                  <span className="flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 py-2 text-sm font-medium text-center border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)] peer-checked:border-[var(--gold)] peer-checked:bg-[var(--gold)]/15 peer-checked:text-[var(--gold)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--gold)] peer-disabled:opacity-50">
-                    {paymentMethod === method && <span aria-hidden="true">✓</span>}
-                    {method ? PAYMENT_METHODS.find(p => p.id === method)?.label : "Not specified"}
-                  </span>
-                </label>
-              ))}
+              {([...visibleMethods, ""] as (PaymentMethod | "")[]).map(method => {
+                const MethodIcon = {upi:Smartphone,netbanking:Landmark,card:CreditCard,cheque:FileText,cash:Banknote,other:MoreHorizontal,"":MinusCircle}[method];
+                const chosen = paymentMethod === method;
+                return (
+                  <label key={method || "none"} className="relative cursor-pointer">
+                    <input type="radio" name="transaction-payment-method" value={method} checked={chosen}
+                      onChange={() => setPaymentMethod(method)} className="peer sr-only" />
+                    <span className="flex min-h-[82px] flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-3 text-sm font-semibold text-center border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)] hover:border-[var(--income)] peer-checked:border-[var(--income)] peer-checked:bg-[var(--income-chip)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--income)] peer-disabled:opacity-50">
+                      <MethodIcon aria-hidden="true" className="h-5 w-5" style={{color:chosen?"var(--income)":"var(--ink-muted)"}} />
+                      <span>{method ? PAYMENT_METHODS.find(p => p.id === method)?.label : "Not specified"}</span>
+                      <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center rounded-full border" style={{borderColor:chosen?"var(--income)":"var(--ink-faint)",color:"var(--income)"}}>
+                        {chosen&&<Check className="h-3 w-3"/>}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
           </fieldset>
           {selectedAcc.id&&isLegacyDigitalAccount(selectedAcc.type)?<p className="text-xs text-[var(--ink-muted)] mt-2">Existing digital-account entry. Select the actual bank account to reconcile it.</p>:selectedAcc.id&&methods.length===0?<p className="text-xs text-[var(--ink-muted)] mt-2">Set payment methods in Accounts if you want to record one.</p>:null}
