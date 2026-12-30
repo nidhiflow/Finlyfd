@@ -1,4 +1,5 @@
 import { createBrowserRouter } from "react-router";
+import {PremiumFeatureGate} from "./components/PremiumFeatureGate";
 import { MainLayout } from "./layouts/MainLayout";
 import { AuthLayout } from "./layouts/AuthLayout";
 
@@ -53,6 +54,7 @@ export const router = createBrowserRouter([
     lazy: () => import("./screens/ContactScreen").then((m) => ({ Component: m.ContactScreen })),
   },
 
+  {path:"/demo",lazy:()=>import("./screens/DemoScreen").then(m=>({Component:m.DemoScreen}))},
   // ── Auth ──
   {
     path: "/login",
@@ -92,15 +94,16 @@ export const router = createBrowserRouter([
       { path: "add-transaction", lazy: () => import("./screens/AddTransactionScreen").then((m) => ({ Component: m.AddTransactionScreen })) },
       { path: "edit-transaction/:id", lazy: () => import("./screens/AddTransactionScreen").then((m) => ({ Component: m.AddTransactionScreen })) },
       { path: "recurring", lazy: () => import("./screens/RecurringTransactionsScreen").then((m) => ({ Component: m.RecurringTransactionsScreen })) },
-      { path: "reports", lazy: () => import("./screens/ReportsScreen").then((m) => ({ Component: m.ReportsScreen })) },
+      { path: "reports", lazy: () => import("./screens/ReportsScreen").then((m) => ({ Component: () => <PremiumFeatureGate featureName="Advanced reports" benefits={["Plan and understand your money in more detail"]}><m.ReportsScreen /></PremiumFeatureGate> })) },
       { path: "categories", lazy: () => import("./screens/CategoriesScreen").then((m) => ({ Component: m.CategoriesScreen })) },
       { path: "accounts", lazy: () => import("./screens/AccountsScreen").then((m) => ({ Component: m.AccountsScreen })) },
-      { path: "calendar", lazy: () => import("./screens/CalendarScreen").then((m) => ({ Component: m.CalendarScreen })) },
+      { path: "calendar", lazy: () => import("./screens/CalendarScreen").then((m) => ({ Component: () => <PremiumFeatureGate featureName="Calendar" benefits={["Plan and understand your money in more detail"]}><m.CalendarScreen /></PremiumFeatureGate> })) },
       { path: "budget", lazy: () => import("./screens/BudgetScreen").then((m) => ({ Component: m.BudgetScreen })) },
       { path: "goals", lazy: () => import("./screens/GoalsScreen").then((m) => ({ Component: m.GoalsScreen })) },
       { path: "ai-agent", lazy: () => import("./screens/AIAgentScreen").then((m) => ({ Component: m.AIAgentScreen })) },
       { path: "settings", lazy: () => import("./screens/SettingsScreen").then((m) => ({ Component: m.SettingsScreen })) },
       { path: "subscriptions", lazy: () => import("./screens/SubscriptionsScreen").then((m) => ({ Component: m.SubscriptionsScreen })) },
+      { path: "support", lazy: () => import("./screens/SupportScreen").then(m=>({Component:m.SupportScreen})) },
       { path: "admin", lazy: () => import("./screens/AdminScreen").then((m) => ({ Component: m.AdminScreen })) },
     ],
   },

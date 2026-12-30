@@ -3,6 +3,7 @@ import { ArrowLeft, Search, Bell, Plus, Home, FileText, BarChart3, Menu as MenuI
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { MoreSheet } from "../components/MoreSheet";
+import {AccessProvider} from "../context/AccessContext";
 import { CategoryProvider } from "../context/CategoryContext";
 import { authAPI, statsAPI, adminAPI } from "../services/api";
 
@@ -107,8 +108,8 @@ function AuthenticatedLayout() {
 
   return (
     <div className="min-h-[100dvh] bg-[var(--bg-deep)] pb-[calc(5rem+env(safe-area-inset-bottom))]">
-      <CategoryProvider>
-      <div className="max-w-md md:max-w-2xl mx-auto">
+      <AccessProvider><CategoryProvider>
+      <div className={location.pathname.endsWith("/admin")?"max-w-6xl mx-auto":"max-w-md md:max-w-2xl mx-auto"}>
         {/* Top Bar */}
         <div className="sticky top-0 z-40 bg-[var(--bg-deep)]/95 backdrop-blur-xl border-b border-[var(--divider)] pt-[env(safe-area-inset-top)]">
           <div className="flex items-center justify-between px-4 py-3">
@@ -216,7 +217,7 @@ function AuthenticatedLayout() {
 
         {/* Bottom Navigation */}
         <div className="fixed bottom-0 left-0 right-0 bg-[var(--surface)] border-t border-[var(--divider)] backdrop-blur-xl z-40 pb-[env(safe-area-inset-bottom)]">
-          <div className="max-w-md md:max-w-2xl mx-auto">
+          <div className={location.pathname.endsWith("/admin")?"max-w-6xl mx-auto":"max-w-md md:max-w-2xl mx-auto"}>
             <div className="flex items-center justify-around px-2 py-2 relative">
               {/* Home */}
               <button
@@ -274,7 +275,7 @@ function AuthenticatedLayout() {
         {/* More Sheet */}
         <MoreSheet isOpen={showMore} onClose={() => setShowMore(false)} />
       </div>
-      </CategoryProvider>
+      </CategoryProvider></AccessProvider>
     </div>
   );
 }

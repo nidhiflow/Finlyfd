@@ -1,3 +1,4 @@
+import {useAccess} from "../context/AccessContext";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate } from "react-router";
@@ -151,6 +152,7 @@ function SectionHeader({ title, actionLabel, onAction }: {
 // ─── Main Dashboard ─────────────────────────────────────────────────────────────
 export function DashboardScreen() {
   const navigate = useNavigate();
+  const {premium}=useAccess();const [showInsights,setShowInsights]=useState(false);
   const [dateMode, setDateMode]     = useState<"month" | "custom">("month");
   const [{ month: initialMonth, year: initialYear }] = useState(getInitialPeriod);
   const [monthIdx, setMonthIdx]     = useState(initialMonth);
@@ -182,7 +184,7 @@ export function DashboardScreen() {
     hasTransaction: false, hasAccount: false, hasBudget: false, hasGoal: false,
   });
   const [gettingStartedDismissed, setGettingStartedDismissed] = useState(
-    () => localStorage.getItem("finly_getting_started_dismissed") === "true"
+    () => localStorage.getItem("finly_getting_started_dismissed_"+authAPI.getCurrentUser()?.id) === "true"
   );
 
   const { getCatById } = useCategoryContext();
@@ -213,7 +215,7 @@ export function DashboardScreen() {
 
       const [summaryData, scoreData, accountsData, txData, recurringData] = await Promise.all([
         useCustomRange ? statsAPI.getSummary(dateParams) : statsAPI.getMonthlyBalance(monthStr),
-        statsAPI.getFinlyScore(dateParams),
+        premium?statsAPI.getFinlyScore(dateParams).catch(()=>null):Promise.resolve(null),
         accountsAPI.getAll(),
         transactionsAPI.getAll(dateParams),
         transactionsAPI.getRecurring()
@@ -246,6 +248,7 @@ export function DashboardScreen() {
   };
 
   const updateCarryForward=async(enabled:boolean,scope:"month"|"future")=>{
+    if(enabled&&!premium){navigate("/dashboard/subscriptions");return;}
     if(savingRef.current||!activeMonthlyBalance)return;
     const requestedMonth=activeMonthlyBalance.month;
     savingRef.current=true;setBalanceSaving(true);
@@ -259,7 +262,7 @@ export function DashboardScreen() {
 
   useEffect(() => {
     if (dateMode === "month") loadDashboardData();
-  }, [monthIdx, year, dateMode]);
+  }, [monthIdx, year, dateMode,premium]);
 
   useEffect(() => {
     localStorage.setItem("finly_dashboard_last_view", JSON.stringify({ month: monthIdx, year }));
@@ -267,7 +270,7 @@ export function DashboardScreen() {
 
   useEffect(() => {
     if (dateMode === "custom" && customStart && customEnd) loadDashboardData();
-  }, [dateMode, customStart, customEnd]);
+  }, [dateMode, customStart, customEnd,premium]);
 
   // Getting Started checklist — checked once on mount, independent of the month/date filters above
   useEffect(() => {
@@ -288,15 +291,14 @@ export function DashboardScreen() {
   }, [gettingStartedDismissed]);
 
   const dismissGettingStarted = () => {
-    localStorage.setItem("finly_getting_started_dismissed", "true");
+    localStorage.setItem("finly_getting_started_dismissed_"+authAPI.getCurrentUser()?.id, "true");
     setGettingStartedDismissed(true);
   };
 
   const gettingStartedItems = [
     { key: "hasAccount", label: "Add an account", icon: Landmark, path: "/dashboard/accounts" },
     { key: "hasTransaction", label: "Log your first transaction", icon: Receipt, path: "/dashboard/add-transaction" },
-    { key: "hasBudget", label: "Set a category budget", icon: PieIcon, path: "/dashboard/budget" },
-    { key: "hasGoal", label: "Create a savings goal", icon: PiggyBank, path: "/dashboard/goals" },
+
   ] as const;
   const gettingStartedDoneCount = gettingStartedItems.filter(i => gettingStarted[i.key]).length;
   const gettingStartedComplete = gettingStartedDoneCount === gettingStartedItems.length;
@@ -435,7 +437,7 @@ export function DashboardScreen() {
                   const done = gettingStarted[item.key];
                   return (
                     <button key={item.key}
-                      onClick={() => !done && navigate(item.path)}
+                      onClick={() => !done && (item.key==="hasAccount"||!gettingStarted.hasAccount?navigate("/dashboard/accounts",{state:{createAccount:true,firstRun:true}}):navigate(item.path))}
                       disabled={done}
                       className="w-full flex items-center gap-3 py-2 text-left"
                       style={{ opacity: done ? 0.5 : 1, cursor: done ? "default" : "pointer" }}>
@@ -520,6 +522,7 @@ export function DashboardScreen() {
           </motion.button>
         )}
 
+        {premium&&<><button className="w-full rounded-xl border border-[var(--divider)] py-3 text-sm text-[var(--ink)]" onClick={()=>setShowInsights(v=>!v)}>{showInsights?"Hide insights":"Show Finly Score and insights"}</button>{showInsights&&<div className="space-y-3">
         {/* Stat Row */}
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-[var(--surface)] rounded-[14px] px-4 py-3.5">
@@ -592,6 +595,7 @@ export function DashboardScreen() {
         </div>
         )}
 
+</div>}</>}
         {/* ── Recent Transactions ── */}
         <div className="mb-2 mt-4">
           <div className="flex justify-between items-baseline mb-3.5">

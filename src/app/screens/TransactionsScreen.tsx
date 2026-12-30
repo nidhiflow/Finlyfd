@@ -571,7 +571,7 @@ export function TransactionsScreen() {
       await transactionsAPI.delete(tx.id.toString());
       setTransactions(prev => prev.filter(t => t.id !== tx.id));
       setDeleteTx(null); setActionTx(null);
-      toast.success("Transaction deleted");
+      toast.success("Transaction deleted",{duration:15000,action:{label:"Undo",onClick:async()=>{try{await transactionsAPI.undo(tx.id.toString());await loadTransactions();toast.success("Transaction restored");}catch(e:any){toast.error(e.message);}}}});
     } catch (err) {
       toast.error("Failed to delete transaction");
     }

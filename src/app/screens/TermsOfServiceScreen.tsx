@@ -36,7 +36,7 @@ export function TermsOfServiceScreen() {
             <p><B>Refunds:</B> payments are generally non-refundable once Premium access has been granted, except where required by applicable law. If something went wrong with a payment, contact us at the email below.</p>
           </>
         ) : (
-          <p><B>Payments are currently switched off.</B> While they are, every feature, including those that belong to Premium, is available to all users at no charge and nothing can be purchased. If we start charging in the future, the price and terms will be shown before you pay, and some features may move to a paid plan.</p>
+          <p><B>Payments are currently switched off.</B> Free access includes the core tracker. The launch promo unlocks Premium for six months from redemption. Paid pricing and terms will be shown before purchase. Existing ledger history remains accessible.</p>
         )}
         <p><B>Promo codes,</B> where offered, may grant Premium access for a limited, stated period. Access reverts to Basic automatically once that period ends.</p>
       </Section>

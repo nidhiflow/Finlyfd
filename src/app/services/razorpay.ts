@@ -1,5 +1,5 @@
 import { paymentsAPI, User } from "./api";
-import { PAYMENTS_ENABLED } from "./features";
+
 
 interface StartCheckoutParams {
   plan: "Pro" | "Premium";
@@ -32,10 +32,7 @@ function loadRazorpaySdk(): Promise<void> {
 }
 
 export async function startRazorpayCheckout(params: StartCheckoutParams) {
-  if (!PAYMENTS_ENABLED) {
-    params.onError("Payments are temporarily disabled. All Pro features are free for now.");
-    return;
-  }
+  try {if(!(await paymentsAPI.status()).enabled){params.onError("Paid checkout is not available yet.");return;}}catch{params.onError("Could not check checkout availability.");return;}
   try {
     await loadRazorpaySdk();
   } catch {

@@ -1,3 +1,4 @@
+export interface Entitlement {tier:"Free"|"Pro"|"Premium";premium:boolean;expiresAt:string|null;source:string;promoRedeemed:boolean;freeAccountLimit:number;launchMonths:number;launchCodeHint:string;freeFeatures:string[];premiumFeatures:string[]}
 import { localAuthService } from "./authLocal";
 // API Configuration — reads from env for production (Render static site)
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.nidhiflow.in";
@@ -13,6 +14,8 @@ export interface User {
   createdAt?: string;
   subscription_tier?: "Free" | "Pro" | "Premium";
   isAdmin?: boolean;
+  subscription_expires_at?: string | null;
+  subscription_source?: string | null;
 }
 
 export interface AuthResponse {
@@ -60,7 +63,6 @@ async function mockApiCall<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  console.log(`Mock API Call: ${endpoint}`, options.body ? JSON.parse(options.body as string) : {});
 
   // Simulate network delay
   await new Promise(resolve => setTimeout(resolve, 500));
@@ -178,6 +180,7 @@ export function warmUpBackend(): void {
 const SESSION_INVALID_MESSAGES = [
   "Invalid or expired token",
   "Access token missing",
+  "Session expired. Sign in again.",
   "Your session is no longer valid",
 ];
 
@@ -202,10 +205,10 @@ async function apiCall<T>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  console.log(`API Call: ${endpoint}`, JSON.parse(options.body as string || "{}"));
 
   const response = await fetchWithColdStartRetry(`${API_BASE_URL}${endpoint}`, {
     ...options,
+    cache:"no-store",
     headers,
   });
 
@@ -214,7 +217,6 @@ async function apiCall<T>(
     let errorMessage = `API Error: ${response.status}`;
     try {
       const errorData = await response.json();
-      console.error("API Error Response:", errorData);
       errorMessage = errorData.message || errorData.error || errorData.details || errorMessage;
     } catch (e) {
       console.error("Failed to parse error response");
@@ -436,6 +438,7 @@ export const authAPI = {
 
   // Logout
   logout: () => {
+    const current=authAPI.getCurrentUser();if(current) localStorage.removeItem("finly_draft_"+current.id);
     localStorage.removeItem("authToken");
     localStorage.removeItem("user");
     localAuthService.clearAll();
@@ -467,6 +470,7 @@ export const authAPI = {
 
 // ─── TRANSACTIONS API ─────────────────────────────────────────────────────────
 export const transactionsAPI = {
+  undo: (id:string)=>apiCall<any>(`/api/transactions/${encodeURIComponent(id)}/undo`,{method:"POST"}),
   createBatch: (request_id:string,entries:any[])=>apiCall<any>("/api/transactions/batch",{method:"POST",body:JSON.stringify({request_id,entries})}),
   getAll: async (params?: { month?: string; startDate?: string; endDate?: string; categoryId?: string; isRecurring?: string; limit?: number }) => {
     let url = "/api/transactions";
@@ -492,6 +496,7 @@ export const transactionsAPI = {
 
 // ─── ACCOUNTS API ─────────────────────────────────────────────────────────────
 export const accountsAPI = {
+  reconcile:(sourceId:string,targetId:string,confirm=false,expected?:any)=>apiCall<any>("/api/accounts/reconcile",{method:"POST",body:JSON.stringify({sourceId,targetId,confirm,expected})}),
   getAll: async () => apiCall<any[]>("/api/accounts", { method: "GET" }),
   create: async (data: any) => apiCall<any>("/api/accounts", { method: "POST", body: JSON.stringify(data) }),
   update: async (id: string, data: any) => apiCall<any>(`/api/accounts/${id}`, { method: "PUT", body: JSON.stringify(data) }),
@@ -607,6 +612,13 @@ export const aiAPI = {
 
 // ─── ADMIN API ───────────────────────────────────────────────────────────────
 export const adminAPI = {
+  dashboard:()=>apiCall<any>("/api/admin/dashboard"),
+  users:(page=0,search="")=>apiCall<any>("/api/admin/users?"+new URLSearchParams({page:String(page),search})),
+  payments:()=>apiCall<any>("/api/admin/payments"),
+  support:()=>apiCall<any>("/api/admin/support/all"),
+  audit:()=>apiCall<any>("/api/admin/audit"),
+  reset:(id:string)=>apiCall<any>("/api/admin/users/"+encodeURIComponent(id)+"/reset",{method:"POST",body:JSON.stringify({confirm:true})}),
+  reply:(id:string,status:string,reply:string)=>apiCall<any>("/api/admin/support/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status,reply})}),
   getStats: async () => apiCall<any>("/api/admin/stats", { method: "GET" }),
   getAnalytics: async () => apiCall<any>("/api/admin/analytics", { method: "GET" }),
   updateUserTier: async (userId: string, tier: string) => apiCall<any>(`/api/admin/users/${userId}/tier`, {
@@ -633,7 +645,12 @@ export const autoBackupAPI = {
 };
 
 // ─── COUPONS API ──────────────────────────────────────────────────────────────
+export const supportAPI = {
+  list:()=>apiCall<any[]>("/api/admin/support"),
+  create:(category:string,message:string)=>apiCall<any>("/api/admin/support",{method:"POST",body:JSON.stringify({category,message})})
+};
 export const couponsAPI = {
+  status:()=>apiCall<Entitlement>("/api/coupons/status"),
   redeem: async (code: string) =>
     apiCall<{ message: string; user: User & { subscription_expires_at?: string } }>(
       "/api/coupons/redeem",
@@ -643,6 +660,7 @@ export const couponsAPI = {
 
 // ─── PAYMENTS API (Razorpay) ──────────────────────────────────────────────────
 export const paymentsAPI = {
+  status:()=>apiCall<{enabled:boolean;prices:{monthly:number|null;yearly:number|null};currency:string;autoRenewal:boolean}>("/api/payments/status"),
   // amount is derived server-side from { plan, billingCycle } — never sent from the client.
   createOrder: async (data: { plan: "Pro" | "Premium"; billingCycle?: "monthly" | "yearly"; receipt?: string }) =>
     apiCall<{ order_id: string; amount: number; currency: string; key_id: string }>(

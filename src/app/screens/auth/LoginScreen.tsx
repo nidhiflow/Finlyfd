@@ -266,6 +266,7 @@ export function LoginScreen() {
             )}
           </div>
 
+          <button onClick={()=>navigate("/demo")} className="w-full min-h-11 text-sm text-[#D4A24C] underline">Try Finly with sample data</button>
           {/* Sign Up Link */}
           <div className="py-6 text-center">
             <span className="text-ink/50">Don't have an account? </span>

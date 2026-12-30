@@ -1,9 +1,10 @@
+import {AccountModal,type FormState} from "./AccountsScreen";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate, useParams, useLocation } from "react-router";
 import { transactionsAPI, accountsAPI, aiAPI, authAPI } from "../services/api";
 import { PaymentMethod, PAYMENT_METHODS, isPaymentMethod, isLegacyDigitalAccount, availablePaymentMethods } from "../services/paymentMethods";
-import { PAYMENTS_ENABLED } from "../services/features";
+import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
 import { QuickCategorySheet } from "../components/QuickCategorySheet";
 import { toast } from "sonner";
@@ -393,8 +394,8 @@ function SubcategorySheet({ cat, selectedSubId, onSelect, onClose }: {
 }
 
 // ─── Account Sheet ─────────────────────────────────────────────────────────────
-function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loading, legacyId }: {
-  selected: string; onSelect: (a: Acc) => void; onClose: () => void; excludeId?: string; accounts: Acc[]; loading?: boolean; legacyId?: string;
+function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loading, legacyId,onAdd }: {
+  selected: string; onSelect: (a: Acc) => void; onClose: () => void; excludeId?: string; accounts: Acc[]; loading?: boolean; legacyId?: string;onAdd?:()=>void;
 }) {
   const navigate = useNavigate();
   const list = (accounts || []).filter(a => a.id !== excludeId && (!isLegacyDigitalAccount(a.type)||a.id===legacyId));
@@ -424,7 +425,7 @@ function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loadin
             <div className="text-center py-6">
               <p className="text-ink/40 text-sm mb-3">No eligible accounts. Add your actual bank or cash account.</p>
               <motion.button whileTap={{ scale: 0.97 }}
-                onClick={() => { onClose(); navigate('/dashboard/accounts'); }}
+                onClick={() => { onClose(); onAdd?onAdd():navigate('/dashboard/accounts'); }}
                 className="mx-auto flex items-center gap-2 px-5 py-3 rounded-2xl text-ink font-semibold text-sm"
                 style={{ background: "linear-gradient(135deg,#D4A24C,#D4A24C)", boxShadow: "0 4px 16px rgba(212,162,76,0.4)" }}>
                 <Plus className="w-4 h-4" />
@@ -432,6 +433,7 @@ function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loadin
               </motion.button>
             </div>
           )}
+          {list.length>0&&onAdd&&<button onClick={()=>{onClose();onAdd();}} className="w-full min-h-11 rounded-xl border border-[var(--divider)] text-ink">+ Add account</button>}
           {list.map(acc => {
             const isSel = selected === acc.id;
             return (
@@ -723,6 +725,14 @@ export function AddTransactionScreen() {
   const { id } = useParams();
   const location=useLocation();
   const prefill=location.state?.prefill;
+  const userId=authAPI.getCurrentUser()?.id||"";
+  const draftKey="finly_draft_"+userId,lastKey="finly_last_entry_"+userId;
+  const read=(k:string)=>{try{return JSON.parse(localStorage.getItem(k)||"null");}catch{return null;}};
+  const [draft,setDraft]=useState<any>(()=>id?null:read(draftKey));
+  const [requestId,setRequestId]=useState(()=>crypto.randomUUID());
+  const [online,setOnline]=useState(navigator.onLine),[advanced,setAdvanced]=useState(!!id),[addAccount,setAddAccount]=useState<"from"|"to"|null>(null);
+  const [usage,setUsage]=useState<Record<string,number>>({});
+  useEffect(()=>{const change=()=>setOnline(navigator.onLine);window.addEventListener("online",change);window.addEventListener("offline",change);transactionsAPI.getAll({limit:50}).then(rows=>{const n:Record<string,number>={};for(const t of rows)if(t.category_id)n[t.category_id]=(n[t.category_id]||0)+1;setUsage(n);}).catch(()=>{});return()=>{window.removeEventListener("online",change);window.removeEventListener("offline",change);};},[]);
   const [receiptLines,setReceiptLines]=useState<{amount:string;categoryId:string;subId:string;label:string}[]>([]);
   const [receiptRequest,setReceiptRequest]=useState<string>("");
   const [receiptTotal,setReceiptTotal]=useState(0);
@@ -773,7 +783,7 @@ export function AddTransactionScreen() {
   const currentUser = authAPI.getCurrentUser();
   const checkPremium = (featureName: string, benefits: string[]) => {
     const userTier = (currentUser?.subscription_tier || "Free").toLowerCase();
-    const isPremiumUser = !PAYMENTS_ENABLED || userTier === "premium" || currentUser?.email?.toLowerCase() === "nidhiflow.in@gmail.com";
+    const isPremiumUser = hasPremium(currentUser);
     if (!isPremiumUser) {
       setPremiumFeature({ name: featureName, benefits });
       setShowPremiumModal(true);
@@ -793,7 +803,7 @@ export function AddTransactionScreen() {
       }));
       setACCOUNTS(mapped);
       const eligible=mapped.filter((a:Acc)=>!isLegacyDigitalAccount(a.type));
-      if(!id){const first=eligible.find((a:Acc)=>a.id===prefill?.account_id)??eligible[0];setAccId(prev=>prev||first?.id||"");setToAccId(prev=>prev||eligible.find((a:Acc)=>a.id!==first?.id)?.id||"");}
+      if(!id){const last=read(lastKey);const first=eligible.find((a:Acc)=>a.id===prefill?.account_id)??eligible.find((a:Acc)=>a.id===last?.account)??eligible[0];if(first?.id===last?.account&&isPaymentMethod(last?.method)&&availablePaymentMethods(first.type,first.paymentModes).includes(last.method))setPaymentMethod(last.method);setAccId(prev=>prev||first?.id||"");setToAccId(prev=>prev||eligible.find((a:Acc)=>a.id!==first?.id)?.id||"");}
     }).catch((err) => {
       console.error(err);
       toast.error("Couldn't load your accounts. Pull down to retry or check your connection.");
@@ -846,11 +856,11 @@ export function AddTransactionScreen() {
   const { getCatsByType, addCategory, pinnedIds, togglePin, flushCategories } = useCategoryContext();
   // Pinned categories first; Array.sort is stable so the rest keep their order.
   const cats = [...getCatsByType(txType === "income" ? "income" : "expense")]
-    .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)));
+    .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)) || (usage[b.id]||0)-(usage[a.id]||0));
 
   const handleNewCategoryClick = () => {
     const user = authAPI.getCurrentUser();
-    const isFree = PAYMENTS_ENABLED && (!user || !user.subscription_tier || user.subscription_tier.toLowerCase() === "free") && user?.email?.toLowerCase() !== "nidhiflow.in@gmail.com";
+    const isFree = false;
     if (isFree) {
       toast.error("Custom categories are a Premium feature");
       return;
@@ -917,6 +927,7 @@ export function AddTransactionScreen() {
   // ── Switch transaction type & reset category selection ──
   // When switching types, clear category/subcategory to prevent type mismatch
   const switchType = (t: TxType) => {
+    if(t==="transfer"&&!id&&!checkPremium("Transfers",["Move money between your own accounts"]))return;
     setTxType(t); resetCat(); setErrors({}); setReceiptLines([]);
   };
 
@@ -946,8 +957,16 @@ export function AddTransactionScreen() {
     return e;
   };
 
+  const saveDraft=()=>{
+    if(id||receiptLines.length){toast.info("Offline drafts support manual new entries only.");return;}
+    const d={requestId,txType,amount,catId,subId,accId,toAccId,paymentMethod,date:date.toISOString(),note,recurring,title,recurFreq,recurInterval,recurDayOfMonth,recurEndType,recurEndDate:recurEndDate?.toISOString(),recurOccurrences,recurAutoCreate,recurReminder};
+    try{localStorage.setItem(draftKey,JSON.stringify(d));setDraft(d);toast.info("Draft saved on this device. Not synced.");}catch{toast.error("Device storage is unavailable. Keep this screen open.");}
+  };
+  const resumeDraft=()=>{if(!draft)return;setRequestId(draft.requestId);setTxType(draft.txType);setAmount(draft.amount);setCatId(draft.catId);setSubId(draft.subId);setAccId(draft.accId);setToAccId(draft.toAccId);setPaymentMethod(draft.paymentMethod);setDate(new Date(draft.date));setNote(draft.note);setRecurring(draft.recurring);setTitle(draft.title);setRecurFreq(draft.recurFreq);setRecurInterval(draft.recurInterval);setRecurDayOfMonth(draft.recurDayOfMonth);setRecurEndType(draft.recurEndType);setRecurEndDate(draft.recurEndDate?new Date(draft.recurEndDate):null);setRecurOccurrences(draft.recurOccurrences);setRecurAutoCreate(draft.recurAutoCreate);setRecurReminder(draft.recurReminder);setAdvanced(Boolean(draft.recurring||draft.note));setDraft(null);};
   const handleSave = async () => {
     if (saving || saved) return;
+    if(draft){toast.info("Resume or discard your saved draft first.");return;}
+    if(!online&&!id&&!receiptLines.length){saveDraft();return;}
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
       toast.error(Object.values(validationErrors)[0]);
@@ -984,10 +1003,12 @@ export function AddTransactionScreen() {
       } else if (id) {
         await transactionsAPI.update(id, payload);
       } else {
-        await transactionsAPI.create(payload);
+        await transactionsAPI.create({...payload,request_id:requestId});
       }
+      if(!id){localStorage.removeItem(draftKey);localStorage.setItem(lastKey,JSON.stringify({account:accId,method:paymentMethod}));setDraft(null);}
       setSaved(true);
     } catch (error) {
+      if(!id&&!receiptLines.length&&(!navigator.onLine||error instanceof TypeError))saveDraft();
       console.error("Failed to save transaction:", error);
       toast.error((error as any)?.message || "Failed to save transaction");
     } finally { setSaving(false); }
@@ -1134,6 +1155,8 @@ export function AddTransactionScreen() {
 
       <div className="relative z-10 flex-1 flex flex-col pt-2 pb-2">
 
+        {draft&&<div className="mx-4 mb-3 p-3 rounded-xl bg-[var(--surface)] text-ink space-y-2"><p>Local draft · Not synced</p><div className="flex gap-2"><button className="min-h-11 flex-1 rounded-xl bg-[var(--gold)] text-black" onClick={resumeDraft}>Resume</button><button className="min-h-11 flex-1 border border-[var(--divider)] rounded-xl" onClick={()=>{localStorage.removeItem(draftKey);setDraft(null);setRequestId(crypto.randomUUID());}}>Discard</button></div></div>}
+        {!online&&<p className="mx-4 mb-3 text-sm text-[var(--gold)]">Offline · Save a draft and submit when online.</p>}
         {/* ── Type Toggle ── */}
         <div className="flex gap-2 mx-4 mb-4 bg-[var(--surface)] rounded-[12px] p-1.5">
           {[
@@ -1182,7 +1205,7 @@ export function AddTransactionScreen() {
           <div className="flex items-baseline gap-1.5 font-fraunces font-medium text-[38px] relative z-10" style={{ color: typeAccent }}>
             <span className="text-[22px] text-[var(--ink-faint)]">₹</span>
             <input
-              type="text" inputMode="decimal"
+              type="text" inputMode="decimal" aria-label="Amount"
               value={amount} onChange={e => {
                 const v = e.target.value.replace(/[^0-9.]/g, "");
                 if ((v.match(/\./g) || []).length <= 1) setAmount(v);
@@ -1213,7 +1236,7 @@ export function AddTransactionScreen() {
         )}
 
         {/* ── Note ── */}
-        <div className="mx-4 mb-4 bg-[var(--surface)] rounded-[14px] px-4 py-3.5 relative z-40">
+        {(advanced||note)&&<div className="mx-4 mb-4 bg-[var(--surface)] rounded-[14px] px-4 py-3.5 relative z-40">
            <div className="flex items-center gap-2">
              <p className="text-[11px] tracking-[0.07em] uppercase text-[var(--ink-muted)] m-0 w-[45px]">Note</p>
              <input
@@ -1242,13 +1265,13 @@ export function AddTransactionScreen() {
                </motion.div>
              )}
            </AnimatePresence>
-        </div>
+        </div>}
 
         {/* ── Category Section (Income/Expense only) ── */}
         {txType !== "transfer" && (
           <div className="mb-4">
             <div className="flex items-center justify-between mx-4 mb-2">
-               <p className="text-[11px] tracking-[0.07em] uppercase text-[var(--ink-muted)] m-0">Category</p>
+               <p className="text-[11px] tracking-[0.07em] uppercase text-[var(--ink-muted)] m-0">Category {Object.keys(usage).length>0&&<span className="normal-case text-xs">· frequently used first</span>}</p>
                {catId && (
                   <button onClick={resetCat}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-[10px] bg-[var(--surface-raised)]"
@@ -1272,7 +1295,7 @@ export function AddTransactionScreen() {
                 <div className="w-[32px] h-[32px] rounded-full flex items-center justify-center" style={{ background: `${typeAccent}22`, color: typeAccent }}>
                   <Plus className="w-4 h-4" />
                 </div>
-                <span style={{ fontSize: 9.5, fontWeight: 700, color: typeAccent, height: "22px", display: "flex", alignItems: "center" }}>New</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: typeAccent, height: "22px", display: "flex", alignItems: "center" }}>New</span>
               </button>
               {cats.map(c => {
                 const isSel = catId === c.id;
@@ -1299,7 +1322,7 @@ export function AddTransactionScreen() {
                       {c.icon ? <c.icon className="w-4 h-4" /> : <span style={{ fontSize: 16 }}>{c.emoji}</span>}
                     </div>
                     <span style={{
-                      fontSize: 9.5,
+                      fontSize: 11,
                       fontWeight: 700,
                       textAlign: "center",
                       lineHeight: 1.1,
@@ -1442,8 +1465,9 @@ export function AddTransactionScreen() {
         {/* ── Spacer to push actions to bottom ── */}
         <div className="flex-1 min-h-[8px]" />
 
+        <button className="mx-4 mb-3 py-3 rounded-xl border border-[var(--divider)] text-ink text-sm" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options · note, receipt, recurring"}</button>
         {/* ── Compact Action Row (Attachments, Recurring, AI) ── */}
-        <div className="flex gap-2.5 mx-4 mb-4 mt-2">
+        {(advanced||recurring)&&<div className="flex gap-2.5 mx-4 mb-4 mt-2">
            {/* Scan AI (Primary secondary action) */}
            <motion.button
               whileTap={{ scale: 0.97 }}
@@ -1490,7 +1514,7 @@ export function AddTransactionScreen() {
               style={{ color: recurring ? "var(--gold)" : "var(--ink-muted)", border: recurring ? "1px solid var(--gold)" : "1px solid transparent" }}>
               <Repeat className="w-[15px] h-[15px]" />
            </motion.button>
-        </div>
+        </div>}
 
         <AnimatePresence>
           {recurring && (
@@ -1542,12 +1566,13 @@ export function AddTransactionScreen() {
               className="w-full rounded-[16px] py-4 flex items-center justify-center gap-2 text-[15px] font-semibold"
               style={{ background: typeAccent, color: "#241310" }}>
               <Check className="w-[15px] h-[15px]" style={{ stroke: "#241310" }} strokeWidth={2.5} />
-              {saving ? "Saving…" : "Save Transaction"}
+              {saving ? "Saving…" : !online&&!id?"Save offline draft":"Save transaction"}
            </motion.button>
         </div>
 
       </div>
 
+      {addAccount&&<AccountModal editAccount={null} onClose={()=>setAddAccount(null)} onSave={async(form:FormState)=>{try{const a=await accountsAPI.create({name:form.name,type:form.type,bank_name:form.bankName.trim()||null,payment_modes:form.paymentModes,balance:form.trackBalance?Number(form.openingBalance||0):0,color:form.color,icon:"🏦"});setACCOUNTS(prev=>[...prev,{id:a.id,name:a.name,emoji:a.icon||"🏦",type:a.type,color:a.color,balance:Number(a.balance),paymentModes:a.payment_modes}]);if(addAccount==="from"){setAccId(a.id);setPaymentMethod("");}else setToAccId(a.id);setAddAccount(null);toast.success("Account added");}catch(e:any){toast.error(e.message);}}}/>}
       {/* ── Modals / Overlays ── */}
       <AnimatePresence>
         {showCalc && <CalcModal key="calc" value={amount} onChange={setAmount} onClose={() => setShowCalc(false)} />}
@@ -1602,6 +1627,7 @@ export function AddTransactionScreen() {
           <AccountSheet
             accounts={ACCOUNTS}
             loading={loadingAccounts}
+            onAdd={()=>setAddAccount("from")}
             legacyId={originalAccounts.from}
             selected={accId} onSelect={a => {if(a.id!==accId)setPaymentMethod("");setAccId(a.id);}}
             onClose={() => setShowAccSheet(false)}
@@ -1613,6 +1639,7 @@ export function AddTransactionScreen() {
           <AccountSheet
             accounts={ACCOUNTS}
             loading={loadingAccounts}
+            onAdd={()=>setAddAccount("to")}
             legacyId={originalAccounts.to}
             selected={toAccId} onSelect={a => setToAccId(a.id)}
             onClose={() => setShowToAcc(false)}

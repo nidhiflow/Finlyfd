@@ -1,9 +1,10 @@
+import {useLocation,useNavigate} from "react-router";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { accountsAPI, authAPI } from "../services/api";
 import { PAYMENT_METHODS, PaymentMethod as PaymentMode, isLegacyDigitalAccount, suggestedPaymentMethods, isPaymentMethod } from "../services/paymentMethods";
-import { PAYMENTS_ENABLED } from "../services/features";
+import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
 import {
   Plus, X, Check, Search, ChevronRight, Eye, EyeOff,
@@ -34,7 +35,7 @@ interface Account {
   isCustom?: boolean;
 }
 
-interface FormState {
+export interface FormState {
   name: string;
   type: AccountType;
   bankName: string;
@@ -313,7 +314,7 @@ function BankDropdown({ value, onChange, accentColor }: {
 }
 
 // ─── Add / Edit Modal ──────────────────────────────────────────────────────────
-function AccountModal({ editAccount, onClose, onSave }: {
+export function AccountModal({ editAccount, onClose, onSave }: {
   editAccount: Account | null;
   onClose: () => void;
   onSave: (form: FormState) => Promise<void>;
@@ -576,8 +577,10 @@ function DeleteModal({ name, onClose, onConfirm }: { name: string; onClose: () =
 
 // ─── Main Screen ───────────────────────────────────────────────────────────────
 export function AccountsScreen() {
+  const navigate=useNavigate(),location=useLocation();
+  const [source,setSource]=useState(""),[target,setTarget]=useState(""),[preview,setPreview]=useState<any>(null),[reconBusy,setReconBusy]=useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [modal, setModal] = useState<"add" | "edit" | null>(null);
+  const [modal, setModal] = useState<"add" | "edit" | null>(location.state?.createAccount?"add":null);
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [delTarget, setDelTarget] = useState<Account | null>(null);
   const [showFilter, setShowFilter] = useState(false);
@@ -588,16 +591,7 @@ export function AccountsScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [showUpgradeGate, setShowUpgradeGate] = useState(false);
 
-  const handleSyncBankClick = () => {
-    const user = authAPI.getCurrentUser();
-    const isFree = PAYMENTS_ENABLED && (!user || !user.subscription_tier || user.subscription_tier.toLowerCase() === "free") && user?.email?.toLowerCase() !== "nidhiflow.in@gmail.com";
-    if (isFree) {
-      setShowUpgradeGate(true);
-    } else {
-      toast.info("Live bank synchronization is not available. Add accounts and transactions manually.");
-    }
-  };
-
+  const handleSyncBankClick = () => toast.info("Live bank synchronization is not available. Add accounts and transactions manually.");
   // ── LOAD API DATA ────────────────────────────────────────────────────────────
   const fetchAccounts = async () => {
     try {
@@ -650,7 +644,7 @@ export function AccountsScreen() {
         // Create: opening balance is set once and never changed by edits
         const balance = form.trackBalance && form.openingBalance
           ? parseFloat(form.openingBalance) || 0 : 0;
-        await accountsAPI.create({
+        const created=await accountsAPI.create({
           name: form.name,
           type: form.type,
           bank_name: form.bankName.trim()||null,
@@ -661,6 +655,7 @@ export function AccountsScreen() {
           parent_id: undefined
         });
         toast.success("Account created");
+        if(location.state?.firstRun){navigate("/dashboard/add-transaction",{replace:true,state:{prefill:{account_id:created.id,type:"expense"}}});return;}
       }
       await fetchAccounts();
       setModal(null); setEditTarget(null);
@@ -709,6 +704,7 @@ export function AccountsScreen() {
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-72 h-28 pointer-events-none"
         style={{ background: "radial-gradient(ellipse at 50% 0%,rgba(212,162,76,0.11) 0%,transparent 70%)" }} />
 
+      {accounts.some(a=>isLegacyDigitalAccount(a.type))&&<section className="relative z-10 mx-4 my-3 rounded-2xl bg-[var(--surface)] p-4 space-y-3"><h3 className="font-semibold">Reconcile legacy UPI history</h3><p className="text-sm text-ink/75">Only move entries if they all belong to the same actual account. No money is created or deducted.</p><select aria-label="Legacy account" className="w-full min-h-11 bg-[var(--bg-deep)] rounded-xl p-2" value={source} onChange={e=>{setSource(e.target.value);setPreview(null);}}><option value="">Select legacy account</option>{accounts.filter(a=>isLegacyDigitalAccount(a.type)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select><select aria-label="Actual bank account" className="w-full min-h-11 bg-[var(--bg-deep)] rounded-xl p-2" value={target} onChange={e=>{setTarget(e.target.value);setPreview(null);}}><option value="">Select actual account</option>{accounts.filter(a=>!isLegacyDigitalAccount(a.type)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{preview&&<p className="text-sm">Move {preview.count} entries (net ₹{preview.closing}) from {preview.source} to {preview.target}. The legacy account remains at zero. Payment methods are preserved.</p>}<button className="w-full min-h-11 rounded-xl bg-[var(--gold)] text-black font-semibold" disabled={!source||!target||reconBusy} onClick={async()=>{setReconBusy(true);try{const r=await accountsAPI.reconcile(source,target,!!preview,preview);if(preview){toast.success(r.message);setPreview(null);await fetchAccounts();}else setPreview(r);}catch(e:any){toast.error(e.message);setPreview(null);}finally{setReconBusy(false);}}}>{preview?"Confirm move":"Preview reconciliation"}</button></section>}
       {/* ── Search bar ── */}
       <AnimatePresence>
         {showSearch && (
@@ -782,7 +778,7 @@ export function AccountsScreen() {
               {search ? `No results for "${search}"` : filter !== "all" ? "No accounts of this type" : "No accounts yet"}
             </p>
             {!search && filter === "all" && (
-              <motion.button whileTap={{ scale: 0.96 }} onClick={() => setModal("add")}
+              <motion.button whileTap={{ scale: 0.96 }} onClick={() => !hasPremium(authAPI.getCurrentUser())&&accounts.some(a=>!isLegacyDigitalAccount(a.type))?setShowUpgradeGate(true):setModal("add")}
                 className="flex items-center gap-2 px-5 py-3 rounded-[14px]"
                 style={{ background: "var(--gold)", boxShadow: "0 6px 20px rgba(212,162,76,0.4)" }}>
                 <Plus className="w-4 h-4" strokeWidth={1.75} style={{ color: "#241B0A" }} />
@@ -834,7 +830,7 @@ export function AccountsScreen() {
       {/* ── FAB ── */}
       <motion.button
         whileTap={{ scale: 0.88 }}
-        aria-label="Add account" onClick={() => { setEditTarget(null); setModal("add"); }}
+        aria-label="Add account" onClick={() => { setEditTarget(null); if(!hasPremium(authAPI.getCurrentUser())&&accounts.some(a=>!isLegacyDigitalAccount(a.type)))setShowUpgradeGate(true);else setModal("add"); }}
         className="fixed z-40 flex items-center justify-center rounded-full"
         style={{
           bottom: 90, right: 20, width: 56, height: 56,
@@ -874,13 +870,12 @@ export function AccountsScreen() {
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm shadow-2xl" onClick={() => setShowUpgradeGate(false)} />
             <div className="relative max-w-sm w-full">
               <PremiumFeatureGate
-                featureName="Bank Syncing"
+                featureName="Additional accounts"
                 requiredTier="Premium"
                 benefits={[
-                  "Automatically pull live bank account statements",
-                  "Link up to 3 bank accounts on the Premium plan",
-                  "Secure banking standard 256-bit encryption",
-                  "Eliminate manual data entry and errors"
+                  "Track more than one bank or cash account",
+                  "Keep salary, savings and investment accounts separate",
+                  "Use the six-month launch offer to unlock full access"
                 ]}
                 onUnlock={() => setShowUpgradeGate(false)}
               >
