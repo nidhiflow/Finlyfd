@@ -47,3 +47,20 @@ try {
 
 fs.copyFileSync(path.join(dist, "index.html"), path.join(dist, "404.html"));
 console.log("Created dist/404.html fallback");
+
+// Static hosts serve directory index files. Emit the SPA shell for all fixed
+// app routes so reloads and bookmarks don't depend on a 404 response body.
+// No personal data is prerendered; the application still authenticates routes.
+const appRoutes = [
+  "onboarding", "login", "signup", "forgot-password", "quick-auth-setup",
+  "quick-login", "demo", "dashboard",
+  ...["time-machine","transactions","add-transaction","recurring","reports",
+    "categories","accounts","calendar","budget","goals","ai-agent","settings",
+    "subscriptions","support","admin"].map(route => "dashboard/" + route),
+];
+for (const route of appRoutes) {
+  const directory = path.join(dist, route);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, "index.html"), template);
+}
+console.log("Created SPA entry files for " + appRoutes.length + " fixed routes");
