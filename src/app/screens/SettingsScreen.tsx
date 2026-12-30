@@ -30,6 +30,9 @@ export function SettingsScreen() {
     return saved ? saved.charAt(0).toUpperCase() + saved.slice(1) : "Monthly";
   });
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteCode,setDeleteCode]=useState("");
+  const [sendingDeleteCode,setSendingDeleteCode]=useState(false);
+  const [deleteCodeSent,setDeleteCodeSent]=useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [showCurrencyModal, setShowCurrencyModal] = useState(false);
   const [showWeekModal, setShowWeekModal] = useState(false);
@@ -275,7 +278,7 @@ export function SettingsScreen() {
     setIsDeletingAccount(true);
     try {
       // Only treat the account as deleted once the server confirms it — apiCall throws on any non-2xx.
-      await authAPI.deleteAccount();
+      await authAPI.deleteAccount(deleteCode);
     } catch (e: any) {
       toast.error(e?.message || "Couldn't delete your account. Please try again.");
       setIsDeletingAccount(false);
@@ -620,7 +623,7 @@ export function SettingsScreen() {
             <span>Logout</span>
           </button>
           <button
-            onClick={() => setShowDeleteModal(true)}
+            onClick={() => {setDeleteCode("");setDeleteCodeSent(false);setShowDeleteModal(true);}}
             className="w-full flex items-center justify-center gap-2 py-3 bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-xl text-[#EF4444] font-medium hover:bg-[#EF4444]/20"
           >
             <Trash2 className="w-4 h-4" />
@@ -647,6 +650,8 @@ export function SettingsScreen() {
             <p className="text-sm text-ink/60 text-center mb-6">
               This will permanently delete all your data including transactions, budgets, and goals. This action cannot be undone.
             </p>
+            <button type="button" disabled={sendingDeleteCode||isDeletingAccount} className="w-full min-h-11 mb-3 rounded-xl border border-[var(--divider)] text-ink" onClick={async()=>{setSendingDeleteCode(true);setDeleteCode("");try{await authAPI.requestDeletionCode();setDeleteCodeSent(true);toast.success("Check your email for the confirmation code.");}catch(e:any){toast.error(e.message);}finally{setSendingDeleteCode(false);}}}>{sendingDeleteCode?"Sending…":deleteCodeSent?"Send a new code":"Send confirmation code to my email"}</button>
+            {deleteCodeSent&&<label className="block text-sm text-ink mb-4">Email confirmation code<input autoComplete="one-time-code" inputMode="numeric" maxLength={6} value={deleteCode} onChange={e=>setDeleteCode(e.target.value.replace(/[^0-9]/g,""))} className="block w-full mt-1 p-3 rounded-xl bg-[var(--bg-deep)]" /></label>}
             <div className="flex gap-3">
               <button
                 onClick={() => setShowDeleteModal(false)}
@@ -657,7 +662,7 @@ export function SettingsScreen() {
               </button>
               <button
                 onClick={handleDeleteAccount}
-                disabled={isDeletingAccount}
+                disabled={isDeletingAccount || !deleteCodeSent || deleteCode.length!==6}
                 className="flex-1 py-3 bg-[#EF4444] rounded-xl text-white font-semibold disabled:opacity-60"
               >
                 {isDeletingAccount ? "Deleting..." : "Delete"}
