@@ -26,7 +26,7 @@ export function BudgetScreen() {
   const [showDelete, setShowDelete] = useState<BudgetItem | null>(null);
 
   const { getCatsByType, flushCategories } = useCategoryContext();
-  const expenseCategories = getCatsByType('expense').map(c => ({
+  const expenseCategories = getCatsByType('expense').filter(c=>c.id!=='savings').map(c => ({
     id: c.id,
     name: c.name,
     emoji: c.emoji,

@@ -161,7 +161,7 @@ export function DashboardScreen() {
   
   const [recurringList, setRecurringList] = useState<any[]>([]);
   const [loanFlow,setLoanFlow]=useState<{proceeds:number;principal:number;interest:number}|null>(null);
-  const [stats, setStats] = useState({ income: 0, expense: 0, balance: 0, savings: 0 });
+  const [stats, setStats] = useState({ income: 0, expense: 0, balance: 0, savings: 0, invested:0,withdrawn:0,legacyAllocated:0 });
   const [monthBalance,setMonthBalance]=useState<MonthlyBalance|null>(null);
   const [balanceSaving,setBalanceSaving]=useState(false);
   const [dashboardError,setDashboardError]=useState(false);
@@ -230,7 +230,8 @@ export function DashboardScreen() {
         income: summaryData?.income || 0,
         expense: summaryData?.expense || 0,
         balance: summaryData?.balance || 0,
-        savings: summaryData?.savings || 0
+        savings: summaryData?.savings || 0,
+        invested: summaryData?.invested || 0, withdrawn: summaryData?.withdrawn || 0, legacyAllocated: summaryData?.legacyAllocated || 0
       });
       setFinlyScore(scoreData?.score || 0);
       setFinlyLabel(scoreData?.label || '');
@@ -244,7 +245,7 @@ export function DashboardScreen() {
         status: t.status
       })));
     } catch (error) {
-      if(version===requestVersion.current){setDashboardError(true);setStats({income:0,expense:0,balance:0,savings:0});console.error("Failed to load dashboard data:", error);}
+      if(version===requestVersion.current){setDashboardError(true);setStats({income:0,expense:0,balance:0,savings:0,invested:0,withdrawn:0,legacyAllocated:0});console.error("Failed to load dashboard data:", error);}
     } finally {
       if(version===requestVersion.current)setIsLoading(false);
     }
@@ -257,7 +258,7 @@ export function DashboardScreen() {
     savingRef.current=true;setBalanceSaving(true);
     try{
       const data=await statsAPI.setMonthlyBalance(requestedMonth,enabled,scope);
-      if(selectionRef.current===requestedMonth){setMonthBalance(data);setStats({income:data.income,expense:data.expense,savings:data.savings,balance:data.balance});}
+      if(selectionRef.current===requestedMonth){setMonthBalance(data);setStats({income:data.income,expense:data.expense,savings:data.savings,balance:data.balance,invested:data.invested||0,withdrawn:data.withdrawn||0,legacyAllocated:data.legacyAllocated||0});}
       toast.success(scope==="future"?"Future month preference saved":enabled?"Carry forward enabled for this month":"Carry forward turned off for this month");
     }catch(err:any){toast.error(err?.message||"Could not save carry-forward preference");}
     finally{savingRef.current=false;setBalanceSaving(false);}
@@ -369,9 +370,9 @@ export function DashboardScreen() {
               <ChevronRight className="w-3 h-3 cursor-pointer" onClick={nextMonth} />
             </div>
             
-            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">{dateMode==="custom"?"Net income after expenses and savings":activeMonthlyBalance?.enabled?"Recorded account balance (month-end)":"Net income after expenses and savings"}</p>
+            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">{activeMonthlyBalance?.enabled?"Available bank & cash balance (month-end)":"Unallocated cash flow (excl. loan principal)"}</p>
             <p className="font-fraunces text-[var(--ink)] font-medium text-[42px] mb-5 tracking-[-0.01em]" style={{ fontVariantNumeric: "tabular-nums", lineHeight: "1.1" }}>
-              {isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)?"—":<> <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{(activeMonthlyBalance?.displayBalance??stats.balance).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>}
+              {isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)?"—":<> <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{(activeMonthlyBalance?.enabled?(activeMonthlyBalance.liquidClosing??activeMonthlyBalance.displayBalance):stats.balance).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>}
             </p>
 
             <div className="grid grid-cols-[1fr_1px_1fr] gap-[18px]">
@@ -398,7 +399,7 @@ export function DashboardScreen() {
           </div>
         </motion.div>
 
-        {!isLoading&&!dashboardError&&loanFlow&&(loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-xl p-4 bg-[var(--surface)] space-y-2"><h3 className="font-semibold">Loan cash flow</h3><div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-[var(--ink-muted)]">Loan proceeds</p><p className="font-medium text-[var(--mint)]">₹{loanFlow.proceeds.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Principal repaid</p><p className="font-medium text-[var(--expense)]">₹{loanFlow.principal.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Cash received incl. loans</p><p>₹{(stats.income+loanFlow.proceeds).toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Cash paid incl. principal</p><p>₹{(stats.expense+stats.savings+loanFlow.principal).toLocaleString("en-IN")}</p></div></div><p className="text-xs text-[var(--ink-muted)]">Interest of ₹{loanFlow.interest.toLocaleString("en-IN")} is already included in expenses. Borrowing and principal do not change your earnings or Finly Score.</p><button className="text-sm text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>View loan accounts</button></section>}
+        {!isLoading&&!dashboardError&&loanFlow&&(loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-xl p-4 bg-[var(--surface)] space-y-2"><h3 className="font-semibold">Loan cash flow</h3><div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-[var(--ink-muted)]">Loan proceeds</p><p className="font-medium text-[var(--mint)]">₹{loanFlow.proceeds.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Principal repaid</p><p className="font-medium text-[var(--expense)]">₹{loanFlow.principal.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Cash received incl. loans</p><p>₹{(stats.income+loanFlow.proceeds).toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Expenses, legacy allocations & principal</p><p>₹{(stats.expense+stats.legacyAllocated+loanFlow.principal).toLocaleString("en-IN")}</p></div></div><p className="text-xs text-[var(--ink-muted)]">Interest of ₹{loanFlow.interest.toLocaleString("en-IN")} is already included in expenses. Borrowing and principal do not change your earnings or Finly Score.</p><button className="text-sm text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>View loan accounts</button></section>}
         {dateMode==="month"&&activeMonthlyBalance&&!isLoading&&<MonthlyBalancePanel key={activeMonthlyBalance.month} data={activeMonthlyBalance} pending={balanceSaving} onChange={updateCarryForward}/>}
         {dateMode==="month"&&dashboardError&&<button onClick={loadDashboardData} className="rounded-xl p-3 text-sm text-[var(--ink-muted)] bg-[var(--surface)]">Could not load monthly balance. Tap to retry.</button>}
 
@@ -537,7 +538,7 @@ export function DashboardScreen() {
             </p>
           </div>
           <div className="bg-[var(--surface)] rounded-[14px] px-4 py-3.5">
-            <p className="text-[12px] text-[var(--ink-muted)] mb-1.5">Saved this month</p>
+            <p className="text-[12px] text-[var(--ink-muted)] mb-1.5">Savings (income − expenses)</p>
             <p className="text-[19px] font-semibold m-0 tabular-nums" style={{ color: "var(--savings)" }}>
               ₹{stats.savings.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
             </p>
@@ -546,6 +547,14 @@ export function DashboardScreen() {
 
 
 
+        {!isLoading&&!dashboardError&&<section className="rounded-[14px] p-4 bg-[var(--surface)] space-y-3">
+          <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Invested this period</h3><span className="font-semibold tabular-nums text-[var(--savings)]">₹{stats.invested.toLocaleString("en-IN",{maximumFractionDigits:2})}</span></div>
+          <p className="text-xs text-[var(--ink-muted)]">Investment transfers are not expenses. Contributions can use savings from this period or prior balances.</p>
+          {stats.withdrawn>0&&<div className="flex justify-between text-xs"><span>Investment withdrawals</span><span>₹{stats.withdrawn.toLocaleString("en-IN")}</span></div>}
+          {stats.legacyAllocated>0&&<div className="text-xs text-[var(--ink-muted)]"><p className="flex justify-between"><span>Historical allocations</span><span>₹{stats.legacyAllocated.toLocaleString("en-IN")}</span></p><p>Older savings/investment entries are retained without crediting another account.</p></div>}
+          {stats.income>0&&<p className="text-xs text-[var(--ink-muted)]">Savings rate: {Math.round(stats.savings/stats.income*100)}%</p>}
+          <button type="button" className="text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts")}>View investment accounts</button>
+        </section>}
         {/* ── Spending Overview (pie chart) ── */}
         {dateMode === "custom" && customStart && customEnd ? (
           <SpendingOverview startDate={toISODate(customStart)} endDate={toISODate(customEnd)} />
@@ -562,7 +571,7 @@ export function DashboardScreen() {
               <div className="rounded-[18px] p-4" style={{ background: "var(--surface)", border: "1px solid var(--divider)" }}>
                 <div className="flex items-center gap-3">
                   <Lightbulb className="w-5 h-5 flex-shrink-0" strokeWidth={1.75} style={{ color: "var(--gold)" }} />
-                  <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>You spent <span className="font-semibold tabular-nums" style={{ color: "var(--expense)" }}>{Math.round((stats.expense / stats.income) * 100)}%</span> of your income this month</p>
+                  <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>You spent <span className="font-semibold tabular-nums" style={{ color: "var(--expense)" }}>{Math.round((stats.expense / stats.income) * 100)}%</span> of your income in this period</p>
                 </div>
               </div>
             )}
@@ -570,7 +579,7 @@ export function DashboardScreen() {
               <div className="rounded-[18px] p-4" style={{ background: "rgba(212,162,76,0.08)", border: "1px solid rgba(212,162,76,0.18)" }}>
                 <div className="flex items-center gap-3">
                   <Target className="w-5 h-5 flex-shrink-0" strokeWidth={1.75} style={{ color: "var(--savings)" }} />
-                  <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>Great! You saved <span className="font-semibold tabular-nums" style={{ color: "var(--savings)" }}>₹{stats.savings.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span> this month</p>
+                  <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>You retained <span className="font-semibold tabular-nums" style={{ color: "var(--savings)" }}>₹{stats.savings.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span> in this period</p>
                 </div>
               </div>
             )}

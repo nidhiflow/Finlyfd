@@ -478,7 +478,7 @@ export function ReportsScreen() {
   const [incomeData, setIncomeData] = useState<CatData[]>([]);
   const [compareExpenseData, setCompareExpenseData] = useState<CatData[]>([]);
   const [compareIncomeData, setCompareIncomeData] = useState<CatData[]>([]);
-  const [summaryData, setSummaryData] = useState({ income: 0, expense: 0 });
+  const [summaryData, setSummaryData] = useState({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0 });
   const [isLoading, setIsLoading] = useState(true);
   const [customStart, setCustomStart] = useState<Date | null>(null);
   const [customEnd, setCustomEnd] = useState<Date | null>(null);
@@ -492,7 +492,7 @@ export function ReportsScreen() {
     let current = true;
     if (!startDate || !endDate || !prevStart || !prevEnd) {
       setExpenseData([]); setIncomeData([]); setCompareExpenseData([]); setCompareIncomeData([]);
-      setSummaryData({ income: 0, expense: 0 }); setIsLoading(false); return;
+      setSummaryData({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0 }); setIsLoading(false); return;
     }
     setIsLoading(true); setLoadError(false);
     Promise.all([
@@ -523,16 +523,16 @@ export function ReportsScreen() {
       };
       setExpenseData(mapCats(breakdown, "expense")); setIncomeData(mapCats(breakdown, "income"));
       setCompareExpenseData(mapCats(prevBreakdown, "expense")); setCompareIncomeData(mapCats(prevBreakdown, "income"));
-      setSummaryData({ income: Number(summary?.income || 0), expense: Number(summary?.expense || 0) });
+      setSummaryData({ income: Number(summary?.income || 0), expense: Number(summary?.expense || 0), savings:Number(summary?.savings||0),invested:Number(summary?.invested||0),withdrawn:Number(summary?.withdrawn||0),legacyAllocated:Number(summary?.legacyAllocated||0) });
     }).catch(() => {
       if (!current) return;
       setLoadError(true); setExpenseData([]); setIncomeData([]); setCompareExpenseData([]); setCompareIncomeData([]);
-      setSummaryData({ income: 0, expense: 0 });
+      setSummaryData({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0 });
     }).finally(() => { if (current) setIsLoading(false); });
     return () => { current = false; };
   }, [startDate, endDate, prevStart, prevEnd, categories]);
 
-  const hasTransactions = !isLoading && (expenseData.length > 0 || incomeData.length > 0);
+  const hasTransactions = !isLoading && (expenseData.length > 0 || incomeData.length > 0 || summaryData.invested>0 || summaryData.withdrawn>0 || summaryData.legacyAllocated>0);
 
   // Current data based on type
   const mainData   = chartType === "expense" ? expenseData : incomeData;
@@ -644,6 +644,12 @@ export function ReportsScreen() {
         </div>
       </div>
 
+      {!isLoading&&!loadError&&<div className="mx-4 mb-3 p-3 rounded-xl bg-[var(--surface)] border border-[var(--divider)]">
+        <div className="flex justify-between gap-2 text-sm"><span>Savings (income − expenses)</span><strong className="text-[var(--savings)]">{summaryData.savings<0?"−":""}{fmtFull(summaryData.savings)}</strong></div>
+        <div className="flex justify-between gap-2 text-sm mt-2"><span>Invested via transfers</span><strong>{fmtFull(summaryData.invested)}</strong></div>
+        {summaryData.withdrawn>0&&<div className="flex justify-between text-xs mt-2"><span>Withdrawn from investments</span><span>{fmtFull(summaryData.withdrawn)}</span></div>}
+        {summaryData.legacyAllocated>0&&<div className="flex justify-between text-xs mt-2"><span>Historical allocations</span><span>{fmtFull(summaryData.legacyAllocated)}</span></div>}
+      </div>}
       {/* ── Income / Expense Toggle Tab Bar ── */}
       {hasTransactions && (
         <div className="flex border-b border-ink/[0.08] px-4 mb-4 relative">
