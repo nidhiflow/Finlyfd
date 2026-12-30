@@ -10,6 +10,7 @@ import {
   CheckCircle2, Circle, X, ListChecks, PiggyBank,
   type LucideIcon,
 } from "lucide-react";
+import { isLegacyDigitalAccount } from "../services/paymentMethods";
 import { MonthlyBalancePanel } from "../components/MonthlyBalancePanel";
 import { toast } from "sonner";
 import { BalanceCard } from "../components/BalanceCard";
@@ -735,7 +736,7 @@ export function DashboardScreen() {
                   <EmptyState
                     icon={Landmark}
                     title="No accounts yet"
-                    subtitle="Connect your accounts to start tracking balances"
+                    subtitle="Add a bank or cash account to start tracking balances"
                     compact
                   />
                 </div>
@@ -748,6 +749,7 @@ export function DashboardScreen() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="font-semibold truncate" style={{ fontSize: 13, color: "var(--ink-muted)" }}>{acc.name}</p>
+                      {isLegacyDigitalAccount(acc.type)&&<p className="text-[10px] text-[var(--ink-faint)]">Legacy digital account</p>}
                     </div>
                     <p className="font-bold tabular-nums" style={{ fontSize: 13, color: acc.balance > 0 ? "var(--ink)" : "var(--ink-faint)" }}>
                       ₹{parseFloat(acc.balance || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
@@ -768,7 +770,7 @@ export function DashboardScreen() {
                 fontSize: 13, color: "var(--gold)",
               }}>
               <Zap className="w-4 h-4" strokeWidth={1.75} />
-              Connect your accounts
+              {accountsList.length?"Manage accounts":"Add your first account"}
             </motion.button>
           </div>
         </div>

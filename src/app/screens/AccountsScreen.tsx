@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { accountsAPI, authAPI } from "../services/api";
+import { PAYMENT_METHODS, PaymentMethod as PaymentMode, isLegacyDigitalAccount, suggestedPaymentMethods, isPaymentMethod } from "../services/paymentMethods";
 import { PAYMENTS_ENABLED } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
 import {
@@ -16,7 +17,7 @@ type IconType = LucideIcon;
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 type AccountType = "savings" | "current" | "credit" | "liability" | "investment" | "salary" | "cash" | "wallet" | "loan" | "other";
-type PaymentMode = "upi" | "netbanking" | "cheque" | "cash";
+
 
 interface Account {
   id: string;
@@ -28,6 +29,7 @@ interface Account {
   color: string;
   isPrimary: boolean;
   paymentModes: PaymentMode[];
+  hasConfiguredModes?: boolean;
   upiId?: string;
   isCustom?: boolean;
 }
@@ -53,25 +55,19 @@ const ACCOUNT_TYPES: { id: AccountType; label: string; icon: IconType; color: st
   { id: "investment", label: "Investment Account", icon: LineChart, color: "#2EC4B6", hasBank: true },
   { id: "salary", label: "Salary Account", icon: Banknote, color: "#22C55E", hasBank: true },
   { id: "cash", label: "Cash in Hand", icon: Wallet, color: "#FFB703", hasBank: false },
-  { id: "wallet", label: "UPI / Digital Wallet", icon: Smartphone, color: "#2EC4B6", hasBank: false },
   { id: "other", label: "Other", icon: LayoutGrid, color: "#8E9AAF", hasBank: false },
   { id: "loan", label: "Loan Account", icon: Percent, color: "#845EC2", hasBank: true },
 ];
 
-const PAYMENT_MODES = [
-  { id: "upi" as PaymentMode, label: "UPI", icon: Smartphone },
-  { id: "netbanking" as PaymentMode, label: "Net Banking", icon: Globe },
-  { id: "cheque" as PaymentMode, label: "Cheque", icon: FileText },
-  { id: "cash" as PaymentMode, label: "Cash", icon: Banknote },
-];
-
+const MODE_ICONS = {upi:Smartphone,netbanking:Globe,card:CreditCard,cheque:FileText,cash:Banknote,other:LayoutGrid};
+const PAYMENT_MODES = PAYMENT_METHODS.map(m=>({...m,icon:MODE_ICONS[m.id]}));
+const LEGACY_TYPE = {id:"wallet" as AccountType,label:"Legacy digital account",icon:Smartphone,color:"#2EC4B6",hasBank:false};
 const BANKS = [
   "State Bank of India (SBI)", "HDFC Bank", "ICICI Bank", "Axis Bank",
   "Kotak Mahindra Bank", "IndusInd Bank", "Yes Bank", "Bank of Baroda",
   "Punjab National Bank", "Canara Bank", "Union Bank of India", "IDFC FIRST Bank",
   "Federal Bank", "South Indian Bank", "RBL Bank", "Bandhan Bank",
   "UCO Bank", "Indian Bank", "Central Bank of India", "Bank of India",
-  "Other Bank",
 ];
 
 const COLOR_TAGS = [
@@ -80,17 +76,8 @@ const COLOR_TAGS = [
   "#C77DFF", "#FF6B9D", "#D4A24C", "#06D6A0",
 ];
 
-const QUICK_TEMPLATES = [
-  { name: "HDFC Savings", type: "savings" as AccountType, bank: "HDFC Bank", emoji: "🏦", color: "#4895EF", modes: ["upi", "netbanking"] as PaymentMode[] },
-  { name: "SBI Savings", type: "savings" as AccountType, bank: "State Bank of India (SBI)", emoji: "🏦", color: "#22C55E", modes: ["upi", "netbanking", "cheque"] as PaymentMode[] },
-  { name: "Credit Card", type: "credit" as AccountType, bank: "ICICI Bank", emoji: "💳", color: "#F72585", modes: ["netbanking"] as PaymentMode[] },
-  { name: "Cash Wallet", type: "cash" as AccountType, bank: "", emoji: "💵", color: "#FFB703", modes: ["cash"] as PaymentMode[] },
-  { name: "Kotak Savings", type: "savings" as AccountType, bank: "Kotak Mahindra Bank", emoji: "🏦", color: "#845EC2", modes: ["upi", "netbanking"] as PaymentMode[] },
-  { name: "Investment A/C", type: "investment" as AccountType, bank: "HDFC Bank", emoji: "📈", color: "#2EC4B6", modes: ["netbanking"] as PaymentMode[] },
-];
-
 const EMPTY_FORM: FormState = {
-  name: "", type: "savings", bankName: "", paymentModes: ["upi", "netbanking"],
+  name: "", type: "savings", bankName: "", paymentModes: suggestedPaymentMethods("savings"),
   trackBalance: true, openingBalance: "", color: "#4895EF", isPrimary: false, upiId: "",
 };
 
@@ -99,7 +86,7 @@ const fmtBal = (n: number) =>
   `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN")}`;
 
 const typeInfo = (t: AccountType) =>
-  ACCOUNT_TYPES.find(x => x.id === t) ?? ACCOUNT_TYPES[0];
+  isLegacyDigitalAccount(t)?LEGACY_TYPE:ACCOUNT_TYPES.find(x => x.id === t) ?? ACCOUNT_TYPES[0];
 
 // ─── Net Worth Banner ──────────────────────────────────────────────────────────
 function NetWorthBanner({ accounts, visible, onToggle }: {
@@ -246,7 +233,7 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
               className="w-7 h-7 rounded-xl flex items-center justify-center transition-colors hover:bg-ink/6">
               <Star className={`w-3.5 h-3.5 transition-colors ${account.isPrimary ? "text-[var(--gold)] fill-[var(--gold)]" : "text-ink/28"}`} />
             </motion.button>
-            <motion.button whileTap={{ scale: 0.8 }} onClick={e => { e.stopPropagation(); onEdit(); }}
+            <motion.button whileTap={{ scale: 0.8 }} aria-label={"Edit "+account.name} onClick={e => { e.stopPropagation(); onEdit(); }}
               className="w-7 h-7 rounded-xl flex items-center justify-center transition-colors hover:bg-ink/6">
               <Pencil className="w-3 h-3 text-ink/38" />
             </motion.button>
@@ -268,7 +255,8 @@ function BankDropdown({ value, onChange, accentColor }: {
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const filtered = BANKS.filter(b => b.toLowerCase().includes(q.toLowerCase()));
+  const filtered = BANKS.filter(b => b.toLowerCase().includes(q.trim().toLowerCase()));
+  const custom=q.trim().slice(0,120);
 
   return (
     <div className="relative">
@@ -279,8 +267,8 @@ function BankDropdown({ value, onChange, accentColor }: {
           background: "color-mix(in srgb, var(--ink) 6%, transparent)",
           border: `1px solid ${value ? accentColor + "45" : "var(--divider)"}`,
           fontSize: 14,
-        }}>
-        <span style={{ color: value ? "white" : "var(--divider)" }}>
+        }} aria-label="Select bank" aria-expanded={open}>
+        <span style={{ color: value ? "var(--ink)" : "var(--ink-muted)" }}>
           {value || "Select bank…"}
         </span>
         <motion.div animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }}>
@@ -300,12 +288,13 @@ function BankDropdown({ value, onChange, accentColor }: {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink/35" />
                 <input autoFocus value={q} onChange={e => setQ(e.target.value)}
-                  placeholder="Search banks…"
+                  placeholder="Search or enter your bank…" aria-label="Search or enter your bank" maxLength={120}
                   className="w-full pl-9 pr-3 py-2 rounded-xl text-ink placeholder:text-ink/25 focus:outline-none"
                   style={{ background: "var(--divider)", border: "1px solid var(--divider)", fontSize: 13 }} />
               </div>
             </div>
             <div className="pb-2">
+              {custom&&!BANKS.some(b=>b.toLowerCase()===custom.toLowerCase())&&<button type="button" onClick={()=>{onChange(custom);setOpen(false);setQ("");}} className="w-full px-4 py-3 text-left text-sm text-[var(--gold)]">Use “{custom}”</button>}
               {filtered.map(bank => (
                 <button key={bank} type="button"
                   onClick={() => { onChange(bank); setOpen(false); setQ(""); }}
@@ -327,13 +316,13 @@ function BankDropdown({ value, onChange, accentColor }: {
 function AccountModal({ editAccount, onClose, onSave }: {
   editAccount: Account | null;
   onClose: () => void;
-  onSave: (form: FormState) => void;
+  onSave: (form: FormState) => Promise<void>;
 }) {
   const initForm = (): FormState => editAccount ? {
     name: editAccount.name,
-    type: editAccount.type,
+    type: isLegacyDigitalAccount(editAccount.type)?"wallet":editAccount.type,
     bankName: editAccount.bankName ?? "",
-    paymentModes: editAccount.paymentModes,
+    paymentModes: editAccount.hasConfiguredModes?editAccount.paymentModes:suggestedPaymentMethods(editAccount.type),
     trackBalance: editAccount.trackBalance,
     // Do NOT pre-fill openingBalance with the live balance — that would
     // overwrite the DB opening balance and cause double-counting when
@@ -345,20 +334,12 @@ function AccountModal({ editAccount, onClose, onSave }: {
   } : { ...EMPTY_FORM };
 
   const [form, setForm] = useState<FormState>(initForm);
-  const [step, setStep] = useState<"quick" | "form">(editAccount ? "form" : "quick");
+  const [saving,setSaving]=useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm(f => ({ ...f, [k]: v }));
 
-  const currType = ACCOUNT_TYPES.find(t => t.id === form.type)!;
-  const hasUPI = form.paymentModes.includes("upi");
-
-  const applyTemplate = (t: typeof QUICK_TEMPLATES[0]) => {
-    setForm(f => ({
-      ...f, name: t.name, type: t.type, bankName: t.bank ?? "",
-      color: t.color, paymentModes: t.modes,
-    }));
-    setStep("form");
-  };
+  const currType = typeInfo(form.type);
+  const legacy = isLegacyDigitalAccount(form.type);
 
   const toggleMode = (m: PaymentMode) =>
     set("paymentModes", form.paymentModes.includes(m)
@@ -368,17 +349,18 @@ function AccountModal({ editAccount, onClose, onSave }: {
   const validate = (): typeof errors => {
     const e: typeof errors = {};
     if (!form.name.trim()) e.name = "Account name is required";
-    if (currType.hasBank && !form.bankName) e.bankName = "Please select a bank";
-    if (form.trackBalance && form.openingBalance && isNaN(parseFloat(form.openingBalance)))
+    if (currType.hasBank && !form.bankName.trim() && (!editAccount || form.type!==editAccount.type)) e.bankName = "Please select or enter your bank or institution";
+    if (form.openingBalance && (!Number.isFinite(Number(form.openingBalance)) || !/^-?\d+(\.\d{1,2})?$/.test(form.openingBalance.trim())))
       e.openingBalance = "Enter a valid amount";
     setErrors(e);
     return e;
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if(saving)return;
     const e = validate();
     if (Object.keys(e).length === 0) {
-      onSave(form);
+      setSaving(true);try{await onSave(form);}finally{setSaving(false);}
     } else {
       toast.error(Object.values(e)[0] || "Please fill in the required fields");
     }
@@ -391,7 +373,7 @@ function AccountModal({ editAccount, onClose, onSave }: {
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 flex items-end"
       style={{ background: "rgba(0,0,0,0.82)", backdropFilter: "blur(16px)" }}
-      onClick={onClose}
+      onClick={saving?undefined:onClose}
     >
       <motion.div
         initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
@@ -414,71 +396,21 @@ function AccountModal({ editAccount, onClose, onSave }: {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-ink font-bold" style={{ fontSize: 19 }}>
-                {isEdit ? "Edit Account" : step === "quick" ? "Add Account" : "Configure Account"}
+                {isEdit ? "Edit Account" : "Add Account"}
               </h2>
-              {!isEdit && step === "form" && (
-                <button onClick={() => setStep("quick")}
-                  className="text-ink/38 mt-0.5" style={{ fontSize: 12 }}>
-                  ← Back to templates
-                </button>
-              )}
             </div>
-            <button onClick={onClose}
+            <button disabled={saving} onClick={onClose}
               className="w-8 h-8 rounded-2xl flex items-center justify-center"
               style={{ background: "var(--divider)", border: "1px solid var(--divider)" }}>
               <X className="w-4 h-4 text-ink/50" />
             </button>
           </div>
 
-          {/* ── STEP: Quick Templates ── */}
-          {step === "quick" && (
-            <div>
-              <p className="flex items-center gap-1.5" style={{ fontSize: 12, color: "color-mix(in srgb, var(--ink) 38%, transparent)", marginBottom: 12 }}>
-                <Zap className="w-3 h-3" strokeWidth={1.75} /> Quick Add — one tap to create
-              </p>
-              <div className="grid grid-cols-2 gap-2.5 mb-5">
-                {QUICK_TEMPLATES.map(t => {
-                  const ti = ACCOUNT_TYPES.find(x => x.id === t.type)!;
-                  return (
-                    <motion.button key={t.name} whileTap={{ scale: 0.95 }} onClick={() => applyTemplate(t)}
-                      className="flex items-center gap-2.5 px-3.5 py-3 rounded-[14px] text-left transition-all"
-                      style={{
-                        background: `linear-gradient(135deg,${t.color}1A 0%,${t.color}0A 100%)`,
-                        border: `1px solid ${t.color}30`,
-                      }}>
-                      <div className="w-9 h-9 rounded-[14px] flex items-center justify-center flex-shrink-0"
-                        style={{ background: `${t.color}22`, border: `1px solid ${t.color}35` }}>
-                        <ti.icon className="w-4 h-4" strokeWidth={1.75} style={{ color: t.color }} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-ink font-semibold truncate" style={{ fontSize: 13 }}>{t.name}</p>
-                        <p className="text-ink/35 truncate" style={{ fontSize: 11 }}>{ti.label}</p>
-                      </div>
-                    </motion.button>
-                  );
-                })}
-              </div>
-              <div className="flex items-center gap-3 mb-4">
-                <div className="flex-1 h-px bg-ink/8" />
-                <span className="text-ink/28" style={{ fontSize: 12 }}>or create manually</span>
-                <div className="flex-1 h-px bg-ink/8" />
-              </div>
-              <motion.button whileTap={{ scale: 0.97 }} onClick={() => setStep("form")}
-                className="w-full py-3.5 rounded-2xl text-ink font-semibold flex items-center justify-center gap-2"
-                style={{ background: "var(--divider)", border: "1px solid var(--divider)", fontSize: 14 }}>
-                <Plus className="w-4 h-4" />
-                Custom Account
-              </motion.button>
-            </div>
-          )}
-
-          {/* ── STEP: Form ── */}
-          {step === "form" && (
             <div className="space-y-4">
               {/* Account Name */}
               <div>
-                <label className="text-ink/40 mb-2 block" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.6px" }}>ACCOUNT NAME</label>
-                <input value={form.name} onChange={e => set("name", e.target.value)}
+                <label htmlFor="account-name" className="text-ink/40 mb-2 block" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.6px" }}>ACCOUNT NAME</label>
+                <input id="account-name" aria-label="Account name" value={form.name} onChange={e => set("name", e.target.value)}
                   placeholder="e.g. HDFC Savings, Cash…"
                   className="w-full px-4 py-3.5 rounded-2xl text-ink placeholder:text-ink/22 focus:outline-none"
                   style={{
@@ -493,9 +425,9 @@ function AccountModal({ editAccount, onClose, onSave }: {
               <div>
                 <label className="text-ink/40 mb-2.5 block" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.6px" }}>ACCOUNT TYPE</label>
                 <div className="grid grid-cols-4 gap-2">
-                  {ACCOUNT_TYPES.map(t => (
+                  {(isLegacyDigitalAccount(editAccount?.type)?[...ACCOUNT_TYPES,LEGACY_TYPE]:ACCOUNT_TYPES).map(t => (
                     <button key={t.id} type="button"
-                      onClick={() => { set("type", t.id); if (!t.hasBank) set("bankName", ""); set("color", t.color); }}
+                      onClick={() => setForm(prev=>({...prev,type:t.id,bankName:t.hasBank?prev.bankName:"",color:t.color,paymentModes:suggestedPaymentMethods(t.id)}))} aria-pressed={form.type===t.id}
                       className="flex flex-col items-center gap-1.5 py-3 rounded-2xl transition-all"
                       style={{
                         background: form.type === t.id ? `linear-gradient(135deg,${t.color}28,${t.color}12)` : "color-mix(in srgb, var(--ink) 4%, transparent)",
@@ -514,31 +446,39 @@ function AccountModal({ editAccount, onClose, onSave }: {
               {/* Bank Name (conditional) */}
               {currType.hasBank && (
                 <div>
-                  <label className="text-ink/40 mb-2 block" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.6px" }}>BANK NAME</label>
-                  <BankDropdown value={form.bankName} onChange={v => set("bankName", v)} accentColor={currType.color} />
+                  <label className="text-ink/40 mb-2 block" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.6px" }}>{form.type==="investment"?"BANK / INVESTMENT INSTITUTION":"BANK NAME"}</label>
+                  <BankDropdown value={form.bankName} onChange={v => setForm(prev=>({...prev,bankName:v,name:prev.name.trim()?prev.name:v+" "+currType.label.replace(" Account","")}))} accentColor={currType.color} />
                   {errors.bankName && <p className="text-rose-400 mt-1" style={{ fontSize: 11 }}>{errors.bankName}</p>}
                 </div>
               )}
 
+              {legacy?<p className="rounded-xl px-3 py-3 text-xs leading-relaxed text-ink/70" style={{background:"var(--surface-raised)"}}>This is an existing digital account. Its balance and history are preserved. For new UPI payments, choose the actual bank account. To reconcile old entries, edit their account individually; changing the type here does not merge accounts.</p>:(
+                <div>
+                  <label className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>PAYMENT METHODS</label>
+                  <p className="text-xs text-ink/55 mb-2">Select how you use this account. All methods share its balance.</p>
+                  <div className="flex flex-wrap gap-2">{PAYMENT_MODES.map(m=><button type="button" key={m.id} aria-pressed={form.paymentModes.includes(m.id)} onClick={()=>toggleMode(m.id)} className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium" style={{background:form.paymentModes.includes(m.id)?currType.color+"20":"var(--surface-raised)",border:"1px solid "+(form.paymentModes.includes(m.id)?currType.color+"70":"var(--divider)"),color:form.paymentModes.includes(m.id)?currType.color:"var(--ink-muted)"}}><m.icon className="w-3.5 h-3.5"/>{m.label}{form.paymentModes.includes(m.id)&&<Check className="w-3 h-3"/>}</button>)}</div>
+                </div>
+              )}
+              {!isEdit&&<div><label htmlFor="opening-balance" className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>OPENING BALANCE (OPTIONAL)</label><input id="opening-balance" type="text" inputMode="decimal" value={form.openingBalance} onChange={e=>set("openingBalance",e.target.value)} placeholder="₹0.00" className="w-full px-4 py-3.5 rounded-2xl text-ink" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)"}}/><p className="text-xs text-ink/50 mt-1">Enter the balance before your first recorded transaction. Debt can be negative.</p>{errors.openingBalance&&<p className="text-xs text-rose-400">{errors.openingBalance}</p>}</div>}
+
               {/* Action Buttons */}
               <div className="flex gap-3 pt-1">
-                <button type="button" onClick={onClose}
+                <button type="button" disabled={saving} onClick={onClose}
                   className="flex-1 py-4 rounded-2xl font-semibold text-ink/50"
                   style={{ background: "color-mix(in srgb, var(--ink) 6%, transparent)", border: "1px solid var(--divider)", fontSize: 14 }}>
                   Cancel
                 </button>
-                <motion.button whileTap={{ scale: 0.97 }} type="button" onClick={handleSave}
+                <motion.button whileTap={{ scale: 0.97 }} type="button" disabled={saving} onClick={handleSave}
                   className="flex-1 py-4 rounded-2xl text-ink font-bold"
                   style={{
                     fontSize: 14,
                     background: `linear-gradient(135deg,${currType.color} 0%,${currType.color}bb 100%)`,
                     boxShadow: `0 6px 22px ${currType.color}48`,
                   }}>
-                  {isEdit ? "Save Changes" : "Add Account"}
+                  {saving?"Saving…":isEdit ? "Save Changes" : "Add Account"}
                 </motion.button>
               </div>
             </div>
-          )}
         </div>
       </motion.div>
     </motion.div>
@@ -615,7 +555,7 @@ function DeleteModal({ name, onClose, onConfirm }: { name: string; onClose: () =
         </div>
         <h3 className="text-ink font-bold text-center mb-2" style={{ fontSize: 17 }}>Delete Account?</h3>
         <p className="text-ink/42 text-center mb-6 leading-relaxed" style={{ fontSize: 13 }}>
-          <span className="text-ink/68 font-medium">"{name}"</span> and all its transaction history will be permanently removed.
+          <span className="text-ink/68 font-medium">"{name}"</span> will be removed only if it has no linked transactions. Its opening balance will also be removed.
         </p>
         <div className="flex gap-3">
           <button onClick={onClose}
@@ -667,11 +607,13 @@ export function AccountsScreen() {
         id: a.id,
         name: a.name,
         type: a.type || "savings",
+        bankName: a.bank_name || undefined,
         balance: parseFloat(a.balance || "0"),
         color: a.color || "#4895EF",
         trackBalance: true, // Not tracked in backend
         isPrimary: false,   // Not tracked in backend
-        paymentModes: ["upi", "netbanking"],
+        paymentModes: Array.isArray(a.payment_modes)?a.payment_modes.filter(isPaymentMethod):[],
+        hasConfiguredModes:Array.isArray(a.payment_modes),
         isCustom: true
       }));
       setAccounts(mapped);
@@ -696,7 +638,9 @@ export function AccountsScreen() {
         // getAccountsWithBalances() adds transaction deltas on top of the stored balance.
         await accountsAPI.update(editTarget.id, {
           name: form.name,
-          type: form.type,
+          type: isLegacyDigitalAccount(form.type)?editTarget.type:form.type,
+          bank_name: form.bankName.trim()||null,
+          payment_modes: form.paymentModes,
           color: form.color,
           icon: "🏦",
           // balance intentionally omitted — keep the original opening balance
@@ -709,6 +653,8 @@ export function AccountsScreen() {
         await accountsAPI.create({
           name: form.name,
           type: form.type,
+          bank_name: form.bankName.trim()||null,
+          payment_modes: form.paymentModes,
           balance: balance,
           color: form.color,
           icon: "🏦",
@@ -716,7 +662,8 @@ export function AccountsScreen() {
         });
         toast.success("Account created");
       }
-      fetchAccounts();
+      await fetchAccounts();
+      setModal(null); setEditTarget(null);
     } catch (err) {
       console.error(err);
       const msg = err instanceof Error ? err.message : "";
@@ -728,7 +675,6 @@ export function AccountsScreen() {
             : msg
       );
     }
-    setModal(null); setEditTarget(null);
   };
 
   const deleteAccount = async () => {
@@ -888,7 +834,7 @@ export function AccountsScreen() {
       {/* ── FAB ── */}
       <motion.button
         whileTap={{ scale: 0.88 }}
-        onClick={() => { setEditTarget(null); setModal("add"); }}
+        aria-label="Add account" onClick={() => { setEditTarget(null); setModal("add"); }}
         className="fixed z-40 flex items-center justify-center rounded-full"
         style={{
           bottom: 90, right: 20, width: 56, height: 56,

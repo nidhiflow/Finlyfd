@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate, useParams, useLocation } from "react-router";
 import { transactionsAPI, accountsAPI, aiAPI, authAPI } from "../services/api";
+import { PaymentMethod, PAYMENT_METHODS, isPaymentMethod, isLegacyDigitalAccount, availablePaymentMethods } from "../services/paymentMethods";
 import { PAYMENTS_ENABLED } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
 import { QuickCategorySheet } from "../components/QuickCategorySheet";
@@ -22,7 +23,7 @@ import { useCategoryContext, Cat, Sub } from "../context/CategoryContext";
 import { Briefcase, CreditCard, HandCoins, LineChart, Landmark, Wallet, Smartphone, Banknote } from "lucide-react";
 // ─── Local types ───────────────────────────────────────────────────────────────
 // Cat and Sub are imported from context; Acc is local to this screen.
-interface Acc { id: string; name: string; emoji: string; icon?: string; type: string; color: string; balance: number; }
+interface Acc { id: string; name: string; emoji: string; icon?: string; type: string; color: string; balance: number; paymentModes?: PaymentMethod[]|null; }
 const getAccountIcon = (type: string) => {
   switch (type?.toLowerCase()) {
     case "current": return Briefcase;
@@ -392,35 +393,11 @@ function SubcategorySheet({ cat, selectedSubId, onSelect, onClose }: {
 }
 
 // ─── Account Sheet ─────────────────────────────────────────────────────────────
-const QUICK_ACCOUNTS = [
-  { type: "cash", name: "Cash in Hand", label: "Cash in Hand", color: "#FFB703", Icon: Wallet },
-  { type: "wallet", name: "UPI / Wallet", label: "UPI / Wallet", color: "#2EC4B6", Icon: Smartphone },
-];
-
-function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loading, onCreated }: {
-  selected: string; onSelect: (a: Acc) => void; onClose: () => void; excludeId?: string; accounts: Acc[]; loading?: boolean;
-  onCreated?: (a: Acc) => void;
+function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loading, legacyId }: {
+  selected: string; onSelect: (a: Acc) => void; onClose: () => void; excludeId?: string; accounts: Acc[]; loading?: boolean; legacyId?: string;
 }) {
   const navigate = useNavigate();
-  const list = (accounts || []).filter(a => a.id !== excludeId);
-  const [creating, setCreating] = useState(false);
-  const missingQuick = QUICK_ACCOUNTS.filter(q => !(accounts || []).some(a => a.type?.toLowerCase() === q.type));
-
-  const quickCreate = async (q: typeof QUICK_ACCOUNTS[number]) => {
-    if (creating) return;
-    setCreating(true);
-    try {
-      const res: any = await accountsAPI.create({ name: q.name, type: q.type, balance: 0, color: q.color, icon: "🏦", parent_id: undefined });
-      const acc: Acc = { id: res.id, name: res.name || q.name, emoji: "🏦", type: res.type || q.type, color: res.color || q.color, balance: parseFloat(res.balance || 0) };
-      onCreated?.(acc);
-      onSelect(acc);
-      onClose();
-    } catch (err: any) {
-      toast.error(err?.message || "Couldn't create account");
-    } finally {
-      setCreating(false);
-    }
-  };
+  const list = (accounts || []).filter(a => a.id !== excludeId && (!isLegacyDigitalAccount(a.type)||a.id===legacyId));
   return (
     <motion.div
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -432,7 +409,7 @@ function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loadin
         transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
         onClick={e => e.stopPropagation()}
         className="w-full max-w-md mx-auto rounded-t-[18px] p-5"
-        style={{ background: "var(--surface)", border: "1px solid var(--divider)", borderBottom: "none" }}>
+        style={{ background: "var(--surface)", border: "1px solid var(--divider)", borderBottom: "none",maxHeight:"85vh",overflowY:"auto" }}>
         <div className="flex justify-center mb-4">
           <div className="w-9 h-1 rounded-full bg-ink/15" />
         </div>
@@ -445,7 +422,7 @@ function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loadin
           )}
           {!loading && list.length === 0 && (
             <div className="text-center py-6">
-              <p className="text-ink/40 text-sm mb-3">No accounts added yet</p>
+              <p className="text-ink/40 text-sm mb-3">No eligible accounts. Add your actual bank or cash account.</p>
               <motion.button whileTap={{ scale: 0.97 }}
                 onClick={() => { onClose(); navigate('/dashboard/accounts'); }}
                 className="mx-auto flex items-center gap-2 px-5 py-3 rounded-2xl text-ink font-semibold text-sm"
@@ -453,19 +430,6 @@ function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loadin
                 <Plus className="w-4 h-4" />
                 Add Bank / Account
               </motion.button>
-            </div>
-          )}
-          {!loading && missingQuick.length > 0 && (
-            <div className="flex gap-2 pb-1">
-              {missingQuick.map(q => (
-                <motion.button key={q.type} whileTap={{ scale: 0.97 }} disabled={creating}
-                  onClick={() => quickCreate(q)}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-3 rounded-2xl text-ink font-semibold"
-                  style={{ fontSize: 12.5, background: `${q.color}18`, border: `1.5px dashed ${q.color}88` }}>
-                  <q.Icon className="w-4 h-4" style={{ color: q.color }} />
-                  + {q.label}
-                </motion.button>
-              ))}
             </div>
           )}
           {list.map(acc => {
@@ -486,7 +450,7 @@ function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loadin
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-ink font-semibold" style={{ fontSize: 14 }}>{acc.name}</p>
-                  <p className="text-ink/38" style={{ fontSize: 11 }}>{acc.type}</p>
+                  <p className="text-ink/38" style={{ fontSize: 11 }}>{isLegacyDigitalAccount(acc.type)?"Legacy digital account":acc.type}</p>
                 </div>
                 <div className="text-right">
                   <p className="font-bold tabular-nums" style={{ fontSize: 14, color: acc.balance < 0 ? "var(--ink-faint)" : "var(--ink)" }}>
@@ -768,6 +732,8 @@ export function AddTransactionScreen() {
   const [subId, setSubId] = useState<string | null>(null);
   const [accId, setAccId] = useState("");
   const [toAccId, setToAccId] = useState("");
+  const [paymentMethod,setPaymentMethod]=useState<PaymentMethod|"">("");
+  const [originalAccounts,setOriginalAccounts]=useState<{from?:string;to?:string}>({});
   const [date, setDate] = useState(new Date());
   const [note, setNote] = useState("");
   const [recurring, setRecurring] = useState(false);
@@ -823,10 +789,11 @@ export function AddTransactionScreen() {
         id: a.id, name: a.name, emoji: a.icon || "🏦",
         type: a.type || "Savings", color: a.color || "#4895EF",
         balance: parseFloat(a.balance || 0),
+        paymentModes: Array.isArray(a.payment_modes)?a.payment_modes.filter(isPaymentMethod):null,
       }));
       setACCOUNTS(mapped);
-      if (mapped.length > 0 && !accId) setAccId(mapped.some((a:Acc)=>a.id===prefill?.account_id)?prefill.account_id:mapped[0].id);
-      if (mapped.length > 1 && !toAccId) setToAccId(mapped[mapped.length - 1].id);
+      const eligible=mapped.filter((a:Acc)=>!isLegacyDigitalAccount(a.type));
+      if(!id){const first=eligible.find((a:Acc)=>a.id===prefill?.account_id)??eligible[0];setAccId(prev=>prev||first?.id||"");setToAccId(prev=>prev||eligible.find((a:Acc)=>a.id!==first?.id)?.id||"");}
     }).catch((err) => {
       console.error(err);
       toast.error("Couldn't load your accounts. Pull down to retry or check your connection.");
@@ -848,6 +815,8 @@ export function AddTransactionScreen() {
         if (tx.amount) setAmount(String(tx.amount));
         if (tx.category_id) setCatId(tx.category_id);
         if (tx.subcategory_id || tx.subcategoryId) setSubId(tx.subcategory_id || tx.subcategoryId);
+        setOriginalAccounts({from:tx.account_id,to:tx.to_account_id});
+        setPaymentMethod(isPaymentMethod(tx.payment_method)?tx.payment_method:"");
         if (tx.account_id) setAccId(tx.account_id);
         if (tx.to_account_id) setToAccId(tx.to_account_id);
         if (tx.date) setDate(new Date(tx.date));
@@ -898,8 +867,10 @@ export function AddTransactionScreen() {
   };
   const selectedCat = cats.find(c => c.id === catId);
   const selectedSub = selectedCat?.subs.find(s => s.id === subId);
-  const selectedAcc = ACCOUNTS.find(a => a.id === accId) || ACCOUNTS[0] || { id: '', name: loadingAccounts ? 'Loading...' : 'Select Account', emoji: '🏦', type: '', color: '#4895EF', balance: 0 };
+  const selectedAcc:Acc = ACCOUNTS.find(a => a.id === accId) || { id: '', name: loadingAccounts ? 'Loading...' : 'Select Account', emoji: '🏦', type: '', color: '#4895EF', balance: 0 };
   const selectedTo = ACCOUNTS.find(a => a.id === toAccId);
+  const methods=selectedAcc.id?availablePaymentMethods(selectedAcc.type,selectedAcc.paymentModes):[];
+  const visibleMethods=paymentMethod&&!methods.includes(paymentMethod)?[...methods,paymentMethod]:methods;
   const recentIds = txType === "income" ? RECENT_INCOME_IDS : RECENT_IDS;
   const recentCats = cats.filter(c => recentIds.includes(c.id));
 
@@ -992,6 +963,7 @@ export function AddTransactionScreen() {
         category_id: catId,
         subcategoryId: subId,
         account_id: accId,
+        payment_method: paymentMethod||null,
         to_account_id: txType === "transfer" ? toAccId : null,
         title: recurring ? title : null,
         date: (isNaN(date.getTime()) ? new Date() : date).toISOString(),
@@ -1397,7 +1369,7 @@ export function AddTransactionScreen() {
               </div>
               <div className="flex-1 overflow-hidden">
                  <p className="m-0 text-[11.5px] font-medium text-[var(--ink)] truncate">{selectedAcc.name}</p>
-                 <span className="text-[11.5px] font-semibold tabular-nums" style={{ color: typeAccent }}>₹{Math.abs(selectedAcc.balance).toLocaleString("en-IN")}</span>
+                 <span className="text-[11.5px] font-semibold tabular-nums" style={{ color: typeAccent }}>{selectedAcc.balance<0?"-":""}₹{Math.abs(selectedAcc.balance).toLocaleString("en-IN")}</span>
               </div>
            </motion.button>
 
@@ -1415,6 +1387,14 @@ export function AddTransactionScreen() {
         </div>
 
         {errors.acc && <p className="text-rose-400 mt-0.5 mb-2 px-5" style={{ fontSize: 11 }}>{errors.acc}</p>}
+
+        <div className="rounded-[14px] p-3 bg-[var(--surface)]">
+          <label htmlFor="transaction-payment-method" className="block text-xs text-[var(--ink-muted)] mb-2">Payment method (optional)</label>
+          <select id="transaction-payment-method" value={paymentMethod} onChange={e=>setPaymentMethod(isPaymentMethod(e.target.value)?e.target.value:"")} disabled={!selectedAcc.id} className="w-full rounded-xl px-3 py-2.5 bg-[var(--surface-raised)] text-[var(--ink)] text-sm" style={{colorScheme:"dark",border:"1px solid var(--divider)"}}>
+            <option value="">Not specified</option>{visibleMethods.map(m=><option key={m} value={m}>{PAYMENT_METHODS.find(p=>p.id===m)?.label}</option>)}
+          </select>
+          {selectedAcc.id&&isLegacyDigitalAccount(selectedAcc.type)?<p className="text-xs text-[var(--ink-muted)] mt-2">Existing digital-account entry. Select the actual bank account to reconcile it.</p>:selectedAcc.id&&methods.length===0?<p className="text-xs text-[var(--ink-muted)] mt-2">Set payment methods in Accounts if you want to record one.</p>:null}
+        </div>
 
         {/* ── Transfer To Account (replaces Date in the grid layout if transfer, or adds new row) ── */}
         {txType === "transfer" && (
@@ -1622,8 +1602,8 @@ export function AddTransactionScreen() {
           <AccountSheet
             accounts={ACCOUNTS}
             loading={loadingAccounts}
-            onCreated={a => setACCOUNTS(prev => [...prev, a])}
-            selected={accId} onSelect={a => setAccId(a.id)}
+            legacyId={originalAccounts.from}
+            selected={accId} onSelect={a => {if(a.id!==accId)setPaymentMethod("");setAccId(a.id);}}
             onClose={() => setShowAccSheet(false)}
             excludeId={txType === "transfer" ? toAccId : undefined} />
         )}
@@ -1633,7 +1613,7 @@ export function AddTransactionScreen() {
           <AccountSheet
             accounts={ACCOUNTS}
             loading={loadingAccounts}
-            onCreated={a => setACCOUNTS(prev => [...prev, a])}
+            legacyId={originalAccounts.to}
             selected={toAccId} onSelect={a => setToAccId(a.id)}
             onClose={() => setShowToAcc(false)}
             excludeId={accId} />

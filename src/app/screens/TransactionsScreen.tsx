@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from "../services/paymentMethods";
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from "react";
 import { transactionsAPI, settingsAPI } from "../services/api";
 import { localDateKey, parseLocalDateKey } from "../utils/reportPeriods";
@@ -19,6 +20,7 @@ interface Transaction {
   note: string;
   account: string;
   accountNames: string[];
+  paymentMethod?: string;
   amount: number;
   date: string;
   dateLabel: string;
@@ -232,7 +234,7 @@ function TransactionRow({ transaction, onLongPress }: {
       {/* Column 2: Note/Name & Account */}
       <div className="flex-1 min-w-0 pr-2">
         <p className="text-[12px] text-[var(--ink)] font-medium truncate">{transaction.note || transaction.name || "—"}</p>
-        <p className="text-[10px] text-[var(--ink-faint)] truncate mt-0.5">{transaction.account}</p>
+        <p className="text-[10px] text-[var(--ink-faint)] truncate mt-0.5">{transaction.account}{transaction.paymentMethod?" · "+transaction.paymentMethod:""}</p>
       </div>
 
       {/* Column 3: Amount */}
@@ -265,7 +267,7 @@ function ActionSheet({ transaction, onDelete, onEdit, onClose }: {
           </div>
           <div className="flex-1 min-w-0">
             <p className="font-medium text-sm" style={{ color: "var(--ink)" }}>{transaction.name}</p>
-            <p className="text-xs" style={{ color: "var(--ink-faint)" }}>{transaction.note} · {transaction.account}</p>
+            <p className="text-xs" style={{ color: "var(--ink-faint)" }}>{transaction.note} · {transaction.account}{transaction.paymentMethod?" · "+transaction.paymentMethod:""}</p>
           </div>
           <p className="font-fraunces font-semibold text-sm tabular-nums" style={{ color: typeColor }}>₹{formatINR(transaction.amount)}</p>
         </div>
@@ -450,6 +452,7 @@ export function TransactionsScreen() {
           ? `${t.account_name || "Account"} ➔ ${t.to_account_name || "Account"}`
           : (t.account_name || "Account"),
         accountNames: [t.account_name, t.to_account_name].filter(Boolean),
+        paymentMethod: paymentMethodLabel(t.payment_method),
         amount: parseFloat(t.amount),
         date: localDateKey(t.date || ""),
         dateLabel: new Date(t.date).toLocaleDateString(),
