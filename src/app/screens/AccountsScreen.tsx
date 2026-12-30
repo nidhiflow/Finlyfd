@@ -211,7 +211,7 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
         <div className="flex items-center justify-between mt-2.5 pl-14">
           {/* Payment chips */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            {account.paymentModes.map(m => {
+            {suggestedPaymentMethods(account.type).map(m => {
               const pm = PAYMENT_MODES.find(x => x.id === m);
               return pm ? (
                 <span key={m} className="flex items-center gap-1 px-2 py-0.5 rounded-full"
@@ -342,11 +342,6 @@ export function AccountModal({ editAccount, onClose, onSave }: {
   const currType = typeInfo(form.type);
   const legacy = isLegacyDigitalAccount(form.type);
 
-  const toggleMode = (m: PaymentMode) =>
-    set("paymentModes", form.paymentModes.includes(m)
-      ? form.paymentModes.filter(x => x !== m)
-      : [...form.paymentModes, m]);
-
   const validate = (): typeof errors => {
     const e: typeof errors = {};
     if (!form.name.trim()) e.name = "Account name is required";
@@ -456,8 +451,8 @@ export function AccountModal({ editAccount, onClose, onSave }: {
               {legacy?<p className="rounded-xl px-3 py-3 text-xs leading-relaxed text-ink/70" style={{background:"var(--surface-raised)"}}>This is an existing digital account. Its balance and history are preserved. For new UPI payments, choose the actual bank account. To reconcile old entries, edit their account individually; changing the type here does not merge accounts.</p>:(
                 <div>
                   <label className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>PAYMENT METHODS</label>
-                  <p className="text-xs text-ink/55 mb-2">Select how you use this account. All methods share its balance.</p>
-                  <div className="flex flex-wrap gap-2">{PAYMENT_MODES.map(m=><button type="button" key={m.id} aria-pressed={form.paymentModes.includes(m.id)} onClick={()=>toggleMode(m.id)} className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium" style={{background:form.paymentModes.includes(m.id)?currType.color+"20":"var(--surface-raised)",border:"1px solid "+(form.paymentModes.includes(m.id)?currType.color+"70":"var(--divider)"),color:form.paymentModes.includes(m.id)?currType.color:"var(--ink-muted)"}}><m.icon className="w-3.5 h-3.5"/>{m.label}{form.paymentModes.includes(m.id)&&<Check className="w-3 h-3"/>}</button>)}</div>
+                  <p className="text-xs text-ink/55 mb-2">Choose a payment method when recording each transaction. All methods share this account's balance.</p>
+                  <div className="flex flex-wrap gap-2">{PAYMENT_MODES.filter(m=>suggestedPaymentMethods(form.type).includes(m.id)).map(m=><span key={m.id} className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)",color:"var(--ink-muted)"}}><m.icon className="w-3.5 h-3.5"/>{m.label}</span>)}</div>
                 </div>
               )}
               {!isEdit&&<div><label htmlFor="opening-balance" className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>OPENING BALANCE (OPTIONAL)</label><input id="opening-balance" type="text" inputMode="decimal" value={form.openingBalance} onChange={e=>set("openingBalance",e.target.value)} placeholder="₹0.00" className="w-full px-4 py-3.5 rounded-2xl text-ink" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)"}}/><p className="text-xs text-ink/50 mt-1">Enter the balance before your first recorded transaction. Debt can be negative.</p>{errors.openingBalance&&<p className="text-xs text-rose-400">{errors.openingBalance}</p>}</div>}
