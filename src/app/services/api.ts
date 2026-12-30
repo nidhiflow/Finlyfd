@@ -467,6 +467,7 @@ export const authAPI = {
 
 // ─── TRANSACTIONS API ─────────────────────────────────────────────────────────
 export const transactionsAPI = {
+  createBatch: (request_id:string,entries:any[])=>apiCall<any>("/api/transactions/batch",{method:"POST",body:JSON.stringify({request_id,entries})}),
   getAll: async (params?: { month?: string; startDate?: string; endDate?: string; categoryId?: string; isRecurring?: string; limit?: number }) => {
     let url = "/api/transactions";
     const query = new URLSearchParams();
@@ -499,9 +500,9 @@ export const accountsAPI = {
 
 // ─── BUDGETS API ──────────────────────────────────────────────────────────────
 export const budgetsAPI = {
-  get: async (month?: string) => {
-    let url = "/api/budgets";
-    if (month) url += `?month=${month}`;
+  get: async (month?: string, startDate?: string, endDate?: string) => {
+    const params = new URLSearchParams(); if (month) params.set("month",month); if(startDate) params.set("startDate",startDate); if(endDate) params.set("endDate",endDate);
+    let url = "/api/budgets" + (params.size ? "?"+params.toString() : "");
     return apiCall<any>(url, { method: "GET" });
   },
   save: async (data: any) => apiCall<any>("/api/budgets", { method: "POST", body: JSON.stringify(data) }),
@@ -526,7 +527,7 @@ export const savingsGoalsAPI = {
   },
   create: async (data: any) => apiCall<any>("/api/savings-goals", { method: "POST", body: JSON.stringify(data) }),
   update: async (id: string, data: any) => apiCall<any>(`/api/savings-goals/${id}`, { method: "PUT", body: JSON.stringify(data) }),
-  recordSavings: async (id: string, amount: number) => apiCall<any>(`/api/savings-goals/${id}/record`, { method: "POST", body: JSON.stringify({ amount }) }),
+  recordSavings: async (id: string, amount: number, note: string, account_id: string, request_id: string) => apiCall<any>(`/api/savings-goals/${id}/record`, { method: "POST", body: JSON.stringify({ amount, note, account_id: account_id || null, request_id }) }),
   delete: async (id: string) => apiCall<{ message: string }>(`/api/savings-goals/${id}`, { method: "DELETE" }),
 };
 
@@ -571,11 +572,22 @@ export const settingsAPI = {
   backup: async () => apiCall<any>("/api/settings/backup", { method: "GET" }),
   getAll: async () => apiCall<any>("/api/settings", { method: "GET" }),
   update: async (data: any) => apiCall<any>("/api/settings", { method: "POST", body: JSON.stringify(data) }),
-  restore: async (data: any) => apiCall<any>("/api/settings/restore", { method: "POST", body: JSON.stringify(data) }),
+  previewRestore: async (backup:any,legacyMode?:string) => apiCall<any>("/api/settings/restore/preview",{method:"POST",body:JSON.stringify({backup,legacyMode})}),
+  restore: async (backup: any,legacyMode?:string) => apiCall<any>("/api/settings/restore", { method: "POST", body: JSON.stringify({backup,legacyMode}) }),
+};
+
+export const passkeyAPI = {
+  registrationOptions: () => apiCall<any>("/api/passkeys/register/options",{method:"POST",body:JSON.stringify({})}),
+  verifyRegistration: (requestId:string,response:any) => apiCall<{verified:boolean;credentialId:string}>("/api/passkeys/register/verify",{method:"POST",body:JSON.stringify({requestId,response})}),
+  authenticationOptions: (credentialId:string) => apiCall<any>("/api/passkeys/authenticate/options",{method:"POST",body:JSON.stringify({credentialId})}),
+  verifyAuthentication: (requestId:string,response:any) => apiCall<{verified:boolean}>("/api/passkeys/authenticate/verify",{method:"POST",body:JSON.stringify({requestId,response})}),
+  remove: (id:string) => apiCall<any>("/api/passkeys/"+encodeURIComponent(id),{method:"DELETE"}),
 };
 
 // ─── AI API ───────────────────────────────────────────────────────────────────
 export const aiAPI = {
+  history: ()=>apiCall<{messages:{role:string;content:string}[]}>("/api/ai/chat-history",{method:"GET"}),
+  clear: ()=>apiCall<{success:boolean}>("/api/ai/clear-chat",{method:"POST"}),
   chat: async (prompt: string) => apiCall<any>("/api/ai/chat", { method: "POST", body: JSON.stringify({ message: prompt }) }),
   scanReceipt: async (imageBase64: string) => apiCall<any>("/api/ai/scan-receipt", {
     method: "POST",
@@ -602,11 +614,12 @@ export const adminAPI = {
 
 // ─── AUTOMATIC GOOGLE DRIVE BACKUP API ────────────────────────────────────────
 export const autoBackupAPI = {
-  getStatus: async () => apiCall<{ connected: boolean }>("/api/backup/google/status", { method: "GET" }),
+  getStatus: async () => apiCall<{ configured:boolean; connected: boolean }>("/api/backup/google/status", { method: "GET" }),
   disconnect: async () => apiCall<{ message: string }>("/api/backup/google/disconnect", { method: "POST" }),
   runNow: async () => apiCall<{ message: string }>("/api/backup/google/run-now", { method: "POST" }),
-  // Not a fetch call — the browser is navigated here so the user can complete Google's consent screen.
-  getConnectUrl: () => `${API_BASE_URL}/api/backup/google/connect?token=${encodeURIComponent(localStorage.getItem("authToken") || "")}`,
+  connect: () => apiCall<{url:string}>("/api/backup/google/connect",{method:"POST"}),
+  list: () => apiCall<{files:any[]}>("/api/backup/google/files",{method:"GET"}),
+  download: (id:string) => apiCall<any>("/api/backup/google/files/"+encodeURIComponent(id),{method:"GET"}),
 };
 
 // ─── COUPONS API ──────────────────────────────────────────────────────────────

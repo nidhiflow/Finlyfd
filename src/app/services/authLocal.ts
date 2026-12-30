@@ -114,11 +114,44 @@ export const localAuthService = {
 
   // ─── Biometric ───────────────────────────────────────────────────────────
 
-  // Fail closed on the web/TWA until a challenge-verified native credential
-  // integration is available. No simulated scan may unlock a financial app.
+  // A stored ID is only a preference; the server must verify a signed, one-time
+  // WebAuthn assertion with user verification before local access is unlocked.
   setBiometricEnabled(_enabled: boolean): void { localStorage.removeItem(KEYS.BIOMETRIC_ENABLED); },
-  isBiometricEnabled(): boolean { return false; },
-  async authenticateWithBiometric(): Promise<boolean> { return false; },
+  isBiometricEnabled(): boolean {
+    const id=localStorage.getItem(KEYS.BIOMETRIC_ENABLED);
+    return typeof window!=="undefined" && !!window.PublicKeyCredential && !!id && id.length>=16 && /^[A-Za-z0-9_-]+$/.test(id);
+  },
+  canUseDeviceUnlock(): boolean {
+    return typeof window!=="undefined" && window.isSecureContext && !!window.PublicKeyCredential && ["nidhiflow.in","www.nidhiflow.in"].includes(window.location.hostname);
+  },
+  async enrollDeviceUnlock(): Promise<void> {
+    if(!this.canUseDeviceUnlock())throw new Error("Device unlock is unavailable on this browser or origin");
+    const [{passkeyAPI,authAPI},{startRegistration}] = await Promise.all([import("./api"),import("@simplewebauthn/browser")]);
+    if(!authAPI.isAuthenticated()||!this.isSessionValid()||!this.isUnlocked())throw new Error("Sign in again before setup");
+    const pending=await passkeyAPI.registrationOptions();
+    const response=await startRegistration({optionsJSON:pending.options});
+    const verified=await passkeyAPI.verifyRegistration(pending.requestId,response);
+    if(!verified.verified||!verified.credentialId)throw new Error("Device credential was not verified");
+    localStorage.setItem(KEYS.BIOMETRIC_ENABLED,verified.credentialId);
+    localStorage.setItem(KEYS.QUICK_AUTH_ENABLED,"true");
+  },
+  async removeDeviceUnlock(): Promise<void> {
+    const id=localStorage.getItem(KEYS.BIOMETRIC_ENABLED);
+    if(id&&id.length>=16){const {passkeyAPI}=await import("./api");await passkeyAPI.remove(id);}
+    this.setBiometricEnabled(false);
+    if(!this.hasMPIN())localStorage.removeItem(KEYS.QUICK_AUTH_ENABLED);
+  },
+  async authenticateWithBiometric(): Promise<boolean> {
+    if(!this.isBiometricEnabled()||!this.isSessionValid())return false;
+    try{
+      const [{passkeyAPI,authAPI},{startAuthentication}] = await Promise.all([import("./api"),import("@simplewebauthn/browser")]);
+      if(!authAPI.isAuthenticated())return false;
+      const pending=await passkeyAPI.authenticationOptions(localStorage.getItem(KEYS.BIOMETRIC_ENABLED)!);
+      const response=await startAuthentication({optionsJSON:pending.options});
+      const result=await passkeyAPI.verifyAuthentication(pending.requestId,response);
+      return result.verified===true && authAPI.isAuthenticated() && this.isSessionValid();
+    }catch{return false;}
+  },
 
   // ─── Session ─────────────────────────────────────────────────────────────
 
@@ -154,7 +187,7 @@ export const localAuthService = {
   isQuickAuthEnabled(): boolean {
     return (
       localStorage.getItem(KEYS.QUICK_AUTH_ENABLED) === "true" &&
-      this.hasMPIN()
+      (this.hasMPIN() || this.isBiometricEnabled())
     );
   },
 

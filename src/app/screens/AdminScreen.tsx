@@ -5,9 +5,9 @@ import {
   BarChart3, TrendingUp, Zap, Target, Brain, Repeat2, CreditCard,
   Wallet, Activity, Eye, ChevronRight, Clock
 } from "lucide-react";
-import { useNavigate } from "react-router";
+import { Navigate, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { adminAPI } from "../services/api";
+import { adminAPI, authAPI } from "../services/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface UserRow {
@@ -426,6 +426,11 @@ function SubscriptionCard({ subscriptions, totalUsers }: {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export function AdminScreen() {
+  if (!authAPI.getCurrentUser()?.isAdmin) return <Navigate to="/dashboard/settings" replace />;
+  return <AdminAnalytics />;
+}
+
+function AdminAnalytics() {
   const navigate = useNavigate();
   const [stats, setStats] = useState<Stats | null>(null);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);

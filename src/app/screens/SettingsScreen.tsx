@@ -48,11 +48,9 @@ export function SettingsScreen() {
   const [expiresAt, setExpiresAt] = useState<string | undefined>();
 
   // Google Drive state variables
-  const [isGDriveConnected, setIsGDriveConnected] = useState(() => {
-    return !!localStorage.getItem("google_access_token");
-  });
+  const [isGDriveConnected,setIsGDriveConnected] = useState(false);
+  const [driveConfigured,setDriveConfigured] = useState(false);
   const [showGDriveModal, setShowGDriveModal] = useState(false);
-  const [gdriveClientId, setGdriveClientId] = useState(() => localStorage.getItem("finly-google-client-id") || import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
   const [backupFiles, setBackupFiles] = useState<any[]>([]);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
@@ -66,14 +64,15 @@ export function SettingsScreen() {
       const day = Number(data?.startDayOfWeek);
       if ([0,1,6].includes(day)) setWeekStart(day === 1 ? "Monday" : day === 6 ? "Saturday" : "Sunday");
     }).catch(() => {});
-    autoBackupAPI.getStatus().then(res => setIsAutoBackupConnected(!!res?.connected)).catch(() => {});
+    autoBackupAPI.getStatus().then(res => {setIsAutoBackupConnected(!!res.connected);setIsGDriveConnected(!!res.connected);setDriveConfigured(!!res.configured);}).catch(() => {});
+    localStorage.removeItem("google_access_token");
 
     // Handle the redirect back from Google's consent screen (?gdrive=connected|error)
     const params = new URLSearchParams(window.location.search);
     const gdrive = params.get("gdrive");
     if (gdrive === "connected") {
       toast.success("Automatic daily backup to Google Drive enabled!");
-      setIsAutoBackupConnected(true);
+      setIsAutoBackupConnected(true); setIsGDriveConnected(true);
     } else if (gdrive === "error") {
       toast.error("Failed to connect Google Drive for automatic backup. Please try again.");
     }
@@ -82,15 +81,16 @@ export function SettingsScreen() {
     }
   }, []);
 
-  const handleConnectAutoBackup = () => {
-    window.location.href = autoBackupAPI.getConnectUrl();
+  const handleConnectAutoBackup = async () => {
+    try {setIsAutoBackupLoading(true);const {url}=await autoBackupAPI.connect();window.location.assign(url);}
+    catch(e:any){toast.error(e?.message||"Google Drive is unavailable");} finally{setIsAutoBackupLoading(false);}
   };
 
   const handleDisconnectAutoBackup = async () => {
     try {
       setIsAutoBackupLoading(true);
       await autoBackupAPI.disconnect();
-      setIsAutoBackupConnected(false);
+      setIsAutoBackupConnected(false);setIsGDriveConnected(false);setBackupFiles([]);
       toast.success("Automatic daily backup disabled");
     } catch (e: any) {
       toast.error(e?.message || "Failed to disconnect");
@@ -111,104 +111,16 @@ export function SettingsScreen() {
     }
   };
 
-  useEffect(() => {
-    // Inject Google Identity Services client script dynamically
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    document.body.appendChild(script);
-    return () => {
-      document.body.removeChild(script);
-    };
-  }, []);
-
   const fetchBackups = async () => {
-    try {
-      const token = localStorage.getItem("google_access_token");
-      if (!token) return;
-
-      const files = await listBackupsFromDrive(token);
-      setBackupFiles(files);
-    } catch (e: any) {
-      console.error(e);
-      toast.error("Failed to retrieve Google Drive backups");
-    }
+    try {const {files}=await autoBackupAPI.list();setBackupFiles(files);}
+    catch(e:any){toast.error(e?.message||"Failed to retrieve backups");}
   };
-
-  const handleOpenGDriveModal = async () => {
-    setShowGDriveModal(true);
-    if (isGDriveConnected) {
-      fetchBackups();
-    }
-  };
-
-  const handleConnectGDrive = () => {
-    if (!gdriveClientId.trim()) {
-      toast.error("Please enter a valid Google Client ID");
-      return;
-    }
-
-    try {
-      localStorage.setItem("finly-google-client-id", gdriveClientId);
-
-      const tokenClient = (window as any).google.accounts.oauth2.initTokenClient({
-        client_id: gdriveClientId,
-        scope: "https://www.googleapis.com/auth/drive.file",
-        callback: (resp: any) => {
-          if (resp.access_token) {
-            localStorage.setItem("google_access_token", resp.access_token);
-            setIsGDriveConnected(true);
-            toast.success("Successfully connected to Google Drive!");
-            fetchBackups();
-          } else {
-            toast.error("Authentication failed: Access token missing");
-          }
-        },
-        error_callback: (err: any) => {
-          console.error(err);
-          toast.error("OAuth authorization failed");
-        }
-      });
-      tokenClient.requestAccessToken();
-    } catch (e: any) {
-      console.error(e);
-      toast.error("Failed to initialize Google login. Ensure Client ID is valid.");
-    }
-  };
-
-  const handleDisconnectGDrive = () => {
-    localStorage.removeItem("google_access_token");
-    localStorage.removeItem("finly-google-client-id");
-    localStorage.removeItem("gdrive_mode");
-    localStorage.removeItem("gdrive_user");
-    setIsGDriveConnected(false);
-    setBackupFiles([]);
-    toast.success("Disconnected Google Drive");
-  };
-
-  const handleBackupNow = async () => {
-    try {
-      setIsBackingUp(true);
-      toast.loading("Preparing backup data...");
-
-      const backupData = await settingsAPI.backup();
-
-      toast.loading("Uploading backup to Google Drive...");
-
-      const token = localStorage.getItem("google_access_token");
-      if (!token) throw new Error("Google session expired. Please reconnect.");
-
-      await uploadBackupToDrive(token, backupData);
-      toast.dismiss();
-      toast.success("Backup uploaded to Google Drive successfully!");
-      fetchBackups();
-    } catch (e: any) {
-      toast.dismiss();
-      toast.error(e?.message || "Failed to complete backup");
-    } finally {
-      setIsBackingUp(false);
-    }
+  const handleOpenGDriveModal = () => {setShowGDriveModal(true);if(isGDriveConnected)void fetchBackups();};
+  const handleConnectGDrive=handleConnectAutoBackup;
+  const handleDisconnectGDrive=handleDisconnectAutoBackup;
+  const handleBackupNow=async()=>{
+    try{setIsBackingUp(true);await autoBackupAPI.runNow();toast.success("Backup uploaded to Google Drive");await fetchBackups();}
+    catch(e:any){toast.error(e?.message||"Backup failed");}finally{setIsBackingUp(false);}
   };
 
   const handleLocalBackupDownload = async () => {
@@ -230,69 +142,27 @@ export function SettingsScreen() {
     }
   };
 
-  const handleLocalRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
-    if (!window.confirm("Restoring this backup will replace ALL your current categories, accounts, transactions, budgets, and goals in this account. Do you want to proceed?")) {
-      return;
+  const previewAndRestore=async(backupData:any)=>{
+    let legacyMode:string|undefined;
+    if(backupData?.version==="1.0.0"){
+      const mode=window.prompt('Legacy backup: type "opening" for an old automatic Drive backup, or "computed" for an old manually downloaded backup. Cancel if unsure.');
+      if(mode!=="opening"&&mode!=="computed"){toast.info("Restore cancelled");return false;}
+      legacyMode=mode;
     }
-
-    try {
-      setIsRestoring(true);
-      toast.loading("Reading backup file...");
-      const text = await file.text();
-      const backupData = JSON.parse(text);
-
-      toast.loading("Restoring financial data...");
-      const res = await settingsAPI.restore(backupData);
-      toast.dismiss();
-      if (res && res.message) {
-        toast.success("Data restored successfully!");
-        window.location.reload();
-      } else {
-        toast.error("Restore failed");
-      }
-    } catch (e: any) {
-      toast.dismiss();
-      toast.error(e?.message?.includes("JSON") ? "That file isn't a valid Finly backup" : (e?.message || "Failed to restore backup"));
-    } finally {
-      setIsRestoring(false);
-    }
+    const {summary,warnings}=await settingsAPI.previewRestore(backupData,legacyMode);
+    const message=[`Backup version: ${summary.version}`,`Accounts: ${summary.accounts} | Transactions: ${summary.transactions} | Budgets: ${summary.budgets} | Goals: ${summary.goals}`,`Opening balance total: ₹${Number(summary.openingBalanceTotal).toLocaleString("en-IN")}`,...(warnings||[]),"Restoring replaces current financial records. Download a current backup first. Proceed?"].join("\n\n");
+    if(!window.confirm(message))return false;
+    await settingsAPI.restore(backupData,legacyMode);return true;
   };
-
-  const handleRestoreBackup = async (fileId: string) => {
-    if (!window.confirm("Restoring this backup will replace ALL your current categories, accounts, transactions, budgets, and goals. Do you want to proceed?")) {
-      return;
-    }
-
-    try {
-      setIsRestoring(true);
-      toast.loading("Downloading backup...");
-
-      let backupData: any = null;
-
-      const token = localStorage.getItem("google_access_token");
-      if (!token) throw new Error("Google session expired. Please reconnect.");
-      backupData = await downloadBackupFromDrive(token, fileId);
-
-      toast.loading("Restoring financial databases...");
-      const res = await settingsAPI.restore(backupData);
-      toast.dismiss();
-      if (res && res.message) {
-        toast.success("Database restored successfully!");
-        setShowGDriveModal(false);
-        window.location.reload();
-      } else {
-        toast.error("Restore failed");
-      }
-    } catch (e: any) {
-      toast.dismiss();
-      toast.error(e?.message || "Failed to restore backup");
-    } finally {
-      setIsRestoring(false);
-    }
+  const handleLocalRestoreFile=async(e:React.ChangeEvent<HTMLInputElement>)=>{
+    const file=e.target.files?.[0];e.target.value="";if(!file)return;
+    if(file.size>40*1024*1024){toast.error("Backup exceeds 40 MB");return;}
+    try{setIsRestoring(true);const data=JSON.parse(await file.text());if(await previewAndRestore(data)){toast.success("Data restored successfully");window.location.reload();}}
+    catch(e:any){toast.error(e?.message||"Invalid backup");}finally{setIsRestoring(false);}
+  };
+  const handleRestoreBackup=async(fileId:string)=>{
+    try{setIsRestoring(true);const data=await autoBackupAPI.download(fileId);if(await previewAndRestore(data)){toast.success("Data restored successfully");setShowGDriveModal(false);window.location.reload();}}
+    catch(e:any){toast.error(e?.message||"Could not restore backup");}finally{setIsRestoring(false);}
   };
 
   const handleOpenProfileModal = () => {
@@ -583,6 +453,7 @@ export function SettingsScreen() {
     {
       title: "Security",
       items: [
+        { icon: Key, label: "MPIN & device unlock", value: null, action: () => navigate("/quick-auth-setup") },
         { icon: Key, label: "Change Password", value: null, action: () => { setOldPassword(""); setNewPassword(""); setConfirmPassword(""); setShowPasswordModal(true); } },
       ],
     },
@@ -1031,24 +902,12 @@ export function SettingsScreen() {
                 <p className="text-sm text-ink/60 leading-relaxed">
                   Backup your transactions, accounts, and budgets securely to your personal Google Drive account.
                 </p>
-                <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-xl text-xs text-[#4285F4]">
-                  💡 <strong>Developer Note:</strong> Enter your Google Client ID below to connect your Google Drive.
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink/50 uppercase tracking-wider mb-1.5">Google OAuth Client ID</label>
-                  <input
-                    type="text"
-                    value={gdriveClientId}
-                    onChange={e => setGdriveClientId(e.target.value)}
-                    placeholder="xxxxxx-xxxxxxxx.apps.googleusercontent.com"
-                    className="w-full px-4 py-3 bg-[var(--bg-deep)] border border-[var(--divider)] rounded-xl text-ink placeholder:text-ink/30 focus:border-[#D4A24C] focus:outline-none text-xs"
-                  />
-                </div>
+                {!driveConfigured&&<p className="text-xs text-ink/60">Google Drive backup is not configured. You can download a local backup instead.</p>}
                 <div className="flex gap-3 pt-2">
                   <button
                     onClick={handleConnectGDrive}
                     className="w-full py-3 bg-[#4285F4] rounded-xl text-white text-sm font-semibold active:scale-95 transition-all disabled:opacity-50"
-                    disabled={!gdriveClientId.trim()}
+                    disabled={!driveConfigured || isAutoBackupLoading}
                   >
                     Connect GDrive
                   </button>
@@ -1059,7 +918,7 @@ export function SettingsScreen() {
                 <div className="flex items-center justify-between p-3.5 bg-green-500/10 border border-green-500/20 rounded-xl">
                   <div>
                     <p className="text-xs text-green-400 font-semibold uppercase tracking-wider">Status</p>
-                    <p className="text-sm text-ink font-medium mt-0.5">Linked to Google Cloud</p>
+                    <p className="text-sm text-ink font-medium mt-0.5">Linked to Google Drive</p>
                   </div>
                   <button
                     onClick={handleDisconnectGDrive}
@@ -1133,44 +992,3 @@ export function SettingsScreen() {
 }
 
 // ─── Google Drive API Helpers ──────────────────────────────────────────────────
-const listBackupsFromDrive = async (accessToken: string) => {
-  const response = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=name+contains+'finly-backup-'+and+mimeType='application/json'&orderBy=createdTime+desc&fields=files(id,name,createdTime)`,
-    {
-      method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }
-  );
-  if (!response.ok) throw new Error("Failed to list backups");
-  const data = await response.json();
-  return data.files || [];
-};
-
-const uploadBackupToDrive = async (accessToken: string, backupData: any) => {
-  const metadata = {
-    name: `finly-backup-${new Date().toISOString().split("T")[0]}.json`,
-    mimeType: "application/json",
-  };
-  const file = new Blob([JSON.stringify(backupData)], { type: "application/json" });
-  const form = new FormData();
-  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  form.append("file", file);
-
-  const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${accessToken}` },
-    body: form,
-  });
-  if (!response.ok) throw new Error("Failed to upload backup");
-  return response.json();
-};
-
-const downloadBackupFromDrive = async (accessToken: string, fileId: string) => {
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
-    method: "GET",
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!response.ok) throw new Error("Failed to download file");
-  return response.json();
-};
-
