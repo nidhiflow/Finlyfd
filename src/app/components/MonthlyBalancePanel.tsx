@@ -1,5 +1,6 @@
 import { ChevronDown, HelpCircle, Wallet } from "lucide-react";
 import { useState } from "react";
+import { isLegacyDigitalAccount } from "../services/paymentMethods";
 import type { MonthlyBalance } from "../services/api";
 
 const money=(value:number)=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",minimumFractionDigits:2,maximumFractionDigits:2}).format(value);
@@ -43,7 +44,7 @@ export function MonthlyBalancePanel({data,pending,onChange}:{data:MonthlyBalance
     {expanded&&<div className="space-y-2 mt-1">
       <div className="grid grid-cols-[minmax(0,1fr)_repeat(2,minmax(0,1fr))] gap-1 text-[10px] text-[var(--ink-muted)]"><span>Account</span><span className="text-right">Opening</span><span className="text-right">Closing</span></div>
       {data.accounts.map(a=><div key={a.id} className="grid grid-cols-[minmax(0,1fr)_repeat(2,minmax(0,1fr))] gap-1 items-center py-2 border-t border-[var(--divider)] text-[11px] tabular-nums">
-        <div className="min-w-0"><p className="font-medium truncate text-[var(--ink)]" title={a.name}>{a.name}</p><p className="text-[var(--ink-muted)] truncate">{a.newOpening!==0?"New opening "+money(a.newOpening):a.type}</p></div>
+        <div className="min-w-0"><p className="font-medium truncate text-[var(--ink)]" title={a.name}>{a.name}</p><p className="text-[var(--ink-muted)] truncate">{a.newOpening!==0?"New opening "+money(a.newOpening):isLegacyDigitalAccount(a.type)?"Legacy digital account":a.type}</p></div>
         <span className="text-right break-words text-[var(--ink-muted)]">{money(a.opening)}</span><span className="text-right break-words font-medium text-[var(--ink)]">{money(a.closing)}</span>
       </div>)}
       {!data.accounts.length&&<p className="text-xs text-[var(--ink-muted)] py-2">No tracked accounts at this month-end.</p>}

@@ -72,6 +72,8 @@ function GoalFormModal({ goal, accounts, onSave, onClose }: {
   const [target, setTarget] = useState(goal?.target?.toString() || "");
   const [saved, setSaved] = useState(goal?.saved?.toString() || "0");
   const [targetDate, setTargetDate] = useState(goal?.targetDate || "");
+  const dateInputRef=useRef<HTMLInputElement>(null);
+  const validTargetDate=/^\d{4}-\d{2}-\d{2}$/.test(targetDate)&&Number.isFinite(Date.parse(targetDate+"T00:00:00Z"))&&new Date(targetDate+"T00:00:00Z").toISOString().slice(0,10)===targetDate;
   const [type, setType] = useState<Goal["type"]>(goal?.type || "one-time");
   const [trackingMode, setTrackingMode] = useState<Goal["trackingMode"]>(goal?.trackingMode || "Manual");
   const [linkedAccount, setLinkedAccount] = useState(accounts.some(a=>a.id===goal?.linkedAccount) ? goal!.linkedAccount : "");
@@ -135,16 +137,16 @@ function GoalFormModal({ goal, accounts, onSave, onClose }: {
               </AnimatePresence>
             </div>
             <div className="flex-1">
-              <label className={labelCls}>Goal Name</label>
-              <input className={inputCls} placeholder="e.g. Emergency Fund" value={name} onChange={e => setName(e.target.value)} style={{ fontSize: 14 }} />
+              <label htmlFor="goal-name" className={labelCls}>Goal Name</label>
+              <input id="goal-name" className={inputCls} placeholder="e.g. Emergency Fund" value={name} onChange={e => setName(e.target.value)} style={{ fontSize: 14 }} />
             </div>
           </div>
 
           {/* Target + Saved */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={labelCls}>Target Amount</label>
-              <input className={inputCls} placeholder="₹0" type="number" value={target} onChange={e => setTarget(e.target.value)} style={{ fontSize: 14 }} />
+              <label htmlFor="goal-target-amount" className={labelCls}>Target Amount</label>
+              <input id="goal-target-amount" className={inputCls} placeholder="₹0" type="number" value={target} onChange={e => setTarget(e.target.value)} style={{ fontSize: 14 }} />
             </div>
             <div>
               <label className={labelCls}>Already Saved</label>
@@ -213,8 +215,13 @@ function GoalFormModal({ goal, accounts, onSave, onClose }: {
 
           {/* Target Date */}
           <div>
-            <label className={labelCls}>Target Date</label>
-            <input className={inputCls} placeholder="e.g. 2027-12-31" value={targetDate} onChange={e => setTargetDate(e.target.value)} style={{ fontSize: 14 }} />
+            <label htmlFor="goal-target-date" className={labelCls}>Target Date (optional)</label>
+            <div className="flex gap-2 items-center">
+              <input id="goal-target-date" ref={dateInputRef} type="date" className={inputCls+" min-w-0 flex-1"} value={validTargetDate?targetDate:""} onChange={e=>setTargetDate(e.target.value)} style={{fontSize:14,colorScheme:"dark"}} />
+              <button type="button" aria-label="Open target date calendar" onClick={()=>{const input=dateInputRef.current;try{if(input?.showPicker)input.showPicker();else input?.focus();}catch{input?.focus();}}} className="p-3 rounded-xl border border-ink/10 text-[var(--gold)]"><Calendar className="w-5 h-5"/></button>
+              {targetDate&&<button type="button" aria-label="Clear target date" onClick={()=>setTargetDate("")} className="p-2 text-ink/50"><X className="w-4 h-4"/></button>}
+            </div>
+            {targetDate&&!validTargetDate&&<p className="text-xs text-ink/60 mt-1">Previous value: {targetDate}. Select a date or clear it.</p>}
           </div>
 
           {/* Carry Forward Toggle */}
@@ -465,7 +472,7 @@ function GoalCard({ goal, onClick }: { goal: Goal; onClick: () => void }) {
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-ink font-semibold text-sm truncate">{goal.name}</p>
-          <p className="text-ink/35 text-[10px]">{goal.type.replace("-", " ")} · {goal.targetDate}</p>
+          <p className="text-ink/35 text-[10px]">{goal.type.replace("-", " ")}{goal.targetDate?" · "+goal.targetDate:""}</p>
         </div>
         <ChevronRight className="w-4 h-4 text-ink/20 flex-shrink-0" />
       </div>
@@ -748,7 +755,7 @@ export function GoalsScreen() {
 
       {/* FAB */}
       <motion.button whileTap={{scale:0.9}}
-        onClick={() => { setEditGoal(null); setShowForm(true); }}
+        aria-label="Add goal" onClick={() => { setEditGoal(null); setShowForm(true); }}
         className="fixed bottom-24 right-5 w-14 h-14 rounded-full flex items-center justify-center z-40"
         style={{
           background: "linear-gradient(135deg,#D4A24C,#D4A24C)",
