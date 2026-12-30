@@ -507,7 +507,7 @@ export const accountsAPI = {
 
 export interface TrackedLoan {
   id:string;name:string;bankName:string;kind:string;reference:string;principal:number;opening:number;principalPaid:number;outstanding:number;
-  annualRate:number|null;estimatedInterest:number|null;interestPaid:number;startDate:string;dueDate:string|null;closedAt:string|null;
+  annualRate:number|null;estimatedInterest:number|null;interestPaid:number;receivedDate?:string;startDate:string;dueDate:string|null;closedAt:string|null;
   status:"active"|"due_soon"|"overdue"|"settlement_due"|"closed";
   lastRepayment:{request:string;date:string;principal:number;interest:number}|null;
   history:{id:string;date:string;event:"disbursement"|"principal"|"interest";amount:number;accountId:string;toAccountId:string|null;paymentMethod:string|null}[];

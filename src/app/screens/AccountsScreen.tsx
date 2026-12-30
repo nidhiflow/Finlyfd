@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { LoanPanel } from "../components/LoanPanel";
-import { accountsAPI, authAPI } from "../services/api";
+import { accountsAPI, authAPI, loansAPI } from "../services/api";
 import { PAYMENT_METHODS, PaymentMethod as PaymentMode, isLegacyDigitalAccount, suggestedPaymentMethods, isPaymentMethod } from "../services/paymentMethods";
 import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
@@ -37,6 +37,20 @@ interface Account {
   loanTracked?: boolean;
 }
 
+export interface LoanForm {
+  request_id:string; mode:"new"|"existing"; principal:string; opening:string;
+  annualRate:string; receivedDate:string; startDate:string; dueDate:string;
+  kind:string; reference:string; fundingId:string;
+}
+type FundingAccount={id:string;name:string;type:string;loanTracked?:boolean};
+const loanToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+const loanDefaults=():LoanForm=>({request_id:crypto.randomUUID(),mode:"new",principal:"",opening:"",annualRate:"",receivedDate:loanToday(),startDate:loanToday(),dueDate:"",kind:"Gold",reference:"",fundingId:""});
+export function loanPayload(form:FormState){
+  if(!form.loan)throw new Error("Enter loan details");
+  const l=form.loan;
+  return {...l,name:form.name,bankName:form.bankName,annualRate:l.annualRate===""?null:l.annualRate,
+    startDate:l.mode==="new"?l.receivedDate:l.startDate,dueDate:l.dueDate||null};
+}
 export interface FormState {
   name: string;
   type: AccountType;
@@ -47,6 +61,7 @@ export interface FormState {
   color: string;
   isPrimary: boolean;
   upiId: string;
+  loan?: LoanForm;
 }
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
@@ -213,7 +228,7 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
         <div className="flex items-center justify-between mt-2.5 pl-14">
           {/* Payment chips */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            {account.paymentModes.map(m => {
+            {suggestedPaymentMethods(account.type).map(m => {
               const pm = PAYMENT_MODES.find(x => x.id === m);
               return pm ? (
                 <span key={m} className="flex items-center gap-1 px-2 py-0.5 rounded-full"
@@ -316,10 +331,12 @@ function BankDropdown({ value, onChange, accentColor }: {
 }
 
 // ─── Add / Edit Modal ──────────────────────────────────────────────────────────
-export function AccountModal({ editAccount, onClose, onSave }: {
+export function AccountModal({ editAccount, onClose, onSave, accounts=[], initialType="savings" }: {
   editAccount: Account | null;
   onClose: () => void;
   onSave: (form: FormState) => Promise<void>;
+  accounts?: FundingAccount[];
+  initialType?: AccountType;
 }) {
   const initForm = (): FormState => editAccount ? {
     name: editAccount.name,
@@ -334,7 +351,7 @@ export function AccountModal({ editAccount, onClose, onSave }: {
     color: editAccount.color,
     isPrimary: editAccount.isPrimary,
     upiId: editAccount.upiId ?? "",
-  } : { ...EMPTY_FORM };
+  } : { ...EMPTY_FORM,type:initialType,color:typeInfo(initialType).color,paymentModes:suggestedPaymentMethods(initialType),loan:loanDefaults() };
 
   const [form, setForm] = useState<FormState>(initForm);
   const [saving,setSaving]=useState(false);
@@ -343,17 +360,27 @@ export function AccountModal({ editAccount, onClose, onSave }: {
 
   const currType = typeInfo(form.type);
   const legacy = isLegacyDigitalAccount(form.type);
-
-  const toggleMode = (m: PaymentMode) =>
-    set("paymentModes", form.paymentModes.includes(m)
-      ? form.paymentModes.filter(x => x !== m)
-      : [...form.paymentModes, m]);
+  const newLoan = !editAccount&&form.type==="loan";
+  const l = form.loan;
+  const funding = accounts.filter(a=>!a.loanTracked&&!["loan","liability","credit"].includes(a.type.toLowerCase())&&!isLegacyDigitalAccount(a.type));
+  const setLoan=<K extends keyof LoanForm>(key:K,value:LoanForm[K])=>setForm(prev=>({...prev,loan:{...prev.loan!,[key]:value}}));
+  const loanField="w-full min-h-12 mt-1 px-3 py-2 rounded-xl bg-[var(--surface-raised)] border border-[var(--divider)] text-[var(--ink)]";
+  const moneyValid=(value:string,allowZero=false)=>/^\d+(\.\d{1,2})?$/.test(value)&&Number(value)<=1e10&&(allowZero?Number(value)>=0:Number(value)>0);
 
   const validate = (): typeof errors => {
     const e: typeof errors = {};
     if (!form.name.trim()) e.name = "Account name is required";
     if (currType.hasBank && !form.bankName.trim() && (!editAccount || form.type!==editAccount.type)) e.bankName = "Please select or enter your bank or institution";
-    if (form.openingBalance && (!Number.isFinite(Number(form.openingBalance)) || !/^-?\d+(\.\d{1,2})?$/.test(form.openingBalance.trim())))
+    if(newLoan&&l){
+      if(!moneyValid(l.principal)) e.loan="Enter a valid loan amount";
+      else if(l.annualRate&&!moneyValid(l.annualRate,true)||Number(l.annualRate)>100) e.loan="Enter an annual interest rate between 0 and 100%";
+      else if(!l.receivedDate||l.receivedDate>loanToday()) e.loan="Choose a valid loan received date";
+      else if(l.dueDate&&l.dueDate<l.receivedDate) e.loan="Maturity date cannot precede the loan received date";
+      else if(l.mode==="existing"&&(!moneyValid(l.opening,true)||Number(l.opening)>Number(l.principal))) e.loan="Enter outstanding principal between zero and the loan amount";
+      else if(l.mode==="existing"&&(!l.startDate||l.startDate<l.receivedDate||l.startDate>loanToday())) e.loan="Choose a tracking date between the received date and today";
+      else if(l.mode==="new"&&!funding.some(a=>a.id===l.fundingId)) e.loan="Choose the bank or cash account receiving the loan";
+    }
+    if (!newLoan && form.openingBalance && (!Number.isFinite(Number(form.openingBalance)) || !/^-?\d+(\.\d{1,2})?$/.test(form.openingBalance.trim())))
       e.openingBalance = "Enter a valid amount";
     setErrors(e);
     return e;
@@ -428,7 +455,7 @@ export function AccountModal({ editAccount, onClose, onSave }: {
               <div>
                 <label className="text-ink/40 mb-2.5 block" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.6px" }}>ACCOUNT TYPE</label>
                 <div className="grid grid-cols-4 gap-2">
-                  {(isLegacyDigitalAccount(editAccount?.type)?[...ACCOUNT_TYPES,LEGACY_TYPE]:ACCOUNT_TYPES).map(t => (
+                  {(isLegacyDigitalAccount(editAccount?.type)?[...ACCOUNT_TYPES,LEGACY_TYPE]:ACCOUNT_TYPES).filter(t=>!editAccount||((editAccount.type==="loan")=== (t.id==="loan"))).map(t => (
                     <button key={t.id} type="button"
                       onClick={() => setForm(prev=>({...prev,type:t.id,bankName:t.hasBank?prev.bankName:"",color:t.color,paymentModes:suggestedPaymentMethods(t.id)}))} aria-pressed={form.type===t.id}
                       className="flex flex-col items-center gap-1.5 py-3 rounded-2xl transition-all"
@@ -455,14 +482,32 @@ export function AccountModal({ editAccount, onClose, onSave }: {
                 </div>
               )}
 
-              {legacy?<p className="rounded-xl px-3 py-3 text-xs leading-relaxed text-ink/70" style={{background:"var(--surface-raised)"}}>This is an existing digital account. Its balance and history are preserved. For new UPI payments, choose the actual bank account. To reconcile old entries, edit their account individually; changing the type here does not merge accounts.</p>:(
+              {newLoan&&l&&<section className="space-y-3 rounded-2xl border border-[var(--divider)] p-3" aria-label="Loan details">
+                <h3 className="font-semibold text-[var(--ink)]">Loan details</h3>
+                <div className="grid grid-cols-2 gap-2">{(["new","existing"] as const).map(mode=><button type="button" key={mode} aria-pressed={l.mode===mode} className="min-h-12 rounded-xl border border-[var(--divider)] text-sm" style={{borderColor:l.mode===mode?currType.color:undefined,color:l.mode===mode?currType.color:undefined}} onClick={()=>setLoan("mode",mode)}>{mode==="new"?"Record loan received":"Already recorded"}</button>)}</div>
+                <label className="block text-sm">Loan amount (₹)<input aria-required="true" className={loanField} inputMode="decimal" placeholder="500000" value={l.principal} onChange={e=>setLoan("principal",e.target.value)}/></label>
+                <label className="block text-sm">Annual interest rate (%)<input className={loanField} inputMode="decimal" placeholder="e.g. 9.7 (optional)" value={l.annualRate} onChange={e=>setLoan("annualRate",e.target.value)}/></label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="block text-sm">Loan received date<input aria-required="true" className={loanField} type="date" max={loanToday()} value={l.receivedDate} onChange={e=>setLoan("receivedDate",e.target.value)}/></label>
+                  <label className="block text-sm">Maturity date (optional)<input className={loanField} type="date" min={l.receivedDate} value={l.dueDate} onChange={e=>setLoan("dueDate",e.target.value)}/></label>
+                </div>
+                <label className="block text-sm">Loan type<select className={loanField} value={l.kind} onChange={e=>setLoan("kind",e.target.value)}>{["Gold","Home","Car","Personal","Education","Business","Other"].map(k=><option key={k}>{k}</option>)}</select></label>
+                <label className="block text-sm">Loan account reference (last 4, optional)<input className={loanField} value={l.reference} maxLength={4} onChange={e=>setLoan("reference",e.target.value.replace(/[^a-zA-Z0-9]/g,""))}/></label>
+                {l.mode==="new"?<label className="block text-sm">Receive into account<select aria-required="true" className={loanField} value={l.fundingId} onChange={e=>setLoan("fundingId",e.target.value)}><option value="">Select bank or cash account</option>{funding.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>:<>
+                  <label className="block text-sm">Outstanding principal (₹)<input aria-required="true" className={loanField} inputMode="decimal" value={l.opening} onChange={e=>setLoan("opening",e.target.value)}/></label>
+                  <label className="block text-sm">Tracking start date<input aria-required="true" className={loanField} type="date" min={l.receivedDate} max={loanToday()} value={l.startDate} onChange={e=>setLoan("startDate",e.target.value)}/></label>
+                </>}
+                <p className="text-xs text-[var(--ink-muted)]">{l.mode==="new"?"Creates one bank inflow and an equal loan liability. Do not separately enter the same receipt.":"Records the balance without crediting your bank again. Interest estimates begin at the tracking start date."} Interest is an estimate, not a lender statement.</p>
+                {errors.loan&&<p role="alert" className="text-xs text-rose-400">{errors.loan}</p>}
+              </section>}
+              {!newLoan&&(legacy?<p className="rounded-xl px-3 py-3 text-xs leading-relaxed text-ink/70" style={{background:"var(--surface-raised)"}}>This is an existing digital account. Its balance and history are preserved. For new UPI payments, choose the actual bank account. To reconcile old entries, edit their account individually; changing the type here does not merge accounts.</p>:(
                 <div>
                   <label className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>PAYMENT METHODS</label>
-                  <p className="text-xs text-ink/55 mb-2">Select how you use this account. All methods share its balance.</p>
-                  <div className="flex flex-wrap gap-2">{PAYMENT_MODES.map(m=><button type="button" key={m.id} aria-pressed={form.paymentModes.includes(m.id)} onClick={()=>toggleMode(m.id)} className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium" style={{background:form.paymentModes.includes(m.id)?currType.color+"20":"var(--surface-raised)",border:"1px solid "+(form.paymentModes.includes(m.id)?currType.color+"70":"var(--divider)"),color:form.paymentModes.includes(m.id)?currType.color:"var(--ink-muted)"}}><m.icon className="w-3.5 h-3.5"/>{m.label}{form.paymentModes.includes(m.id)&&<Check className="w-3 h-3"/>}</button>)}</div>
+                  <p className="text-xs text-ink/55 mb-2">Choose a payment method when recording each transaction. All methods share this account's balance.</p>
+                  <div className="flex flex-wrap gap-2">{PAYMENT_MODES.filter(m=>suggestedPaymentMethods(form.type).includes(m.id)).map(m=><span key={m.id} className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)",color:"var(--ink-muted)"}}><m.icon className="w-3.5 h-3.5"/>{m.label}</span>)}</div>
                 </div>
-              )}
-              {!isEdit&&<div><label htmlFor="opening-balance" className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>OPENING BALANCE (OPTIONAL)</label><input id="opening-balance" type="text" inputMode="decimal" value={form.openingBalance} onChange={e=>set("openingBalance",e.target.value)} placeholder="₹0.00" className="w-full px-4 py-3.5 rounded-2xl text-ink" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)"}}/><p className="text-xs text-ink/50 mt-1">Enter the balance before your first recorded transaction. Debt can be negative.</p>{errors.openingBalance&&<p className="text-xs text-rose-400">{errors.openingBalance}</p>}</div>}
+              ))}
+              {!isEdit&&!newLoan&&<div><label htmlFor="opening-balance" className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>OPENING BALANCE (OPTIONAL)</label><input id="opening-balance" type="text" inputMode="decimal" value={form.openingBalance} onChange={e=>set("openingBalance",e.target.value)} placeholder="₹0.00" className="w-full px-4 py-3.5 rounded-2xl text-ink" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)"}}/><p className="text-xs text-ink/50 mt-1">Enter the balance before your first recorded transaction. Debt can be negative.</p>{errors.openingBalance&&<p className="text-xs text-rose-400">{errors.openingBalance}</p>}</div>}
 
               {/* Action Buttons */}
               <div className="flex gap-3 pt-1">
@@ -582,8 +627,9 @@ export function AccountsScreen() {
   const navigate=useNavigate(),location=useLocation();
   const [source,setSource]=useState(""),[target,setTarget]=useState(""),[preview,setPreview]=useState<any>(null),[reconBusy,setReconBusy]=useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loanSetup,setLoanSetup]=useState<{request:string;name?:string;bank?:string}>({request:location.state?.loanAction||""});
-  const [modal, setModal] = useState<"add" | "edit" | null>(location.state?.createAccount?"add":null);
+  const [loanRevision,setLoanRevision]=useState(0);
+  const [initialType,setInitialType]=useState<AccountType>(location.state?.loanAction==="create"?"loan":"savings");
+  const [modal, setModal] = useState<"add" | "edit" | null>(location.state?.createAccount||location.state?.loanAction==="create"?"add":null);
   const [editTarget, setEditTarget] = useState<Account | null>(null);
   const [delTarget, setDelTarget] = useState<Account | null>(null);
   const [showFilter, setShowFilter] = useState(false);
@@ -645,7 +691,7 @@ export function AccountsScreen() {
         });
         toast.success("Account updated");
       } else {
-        if(form.type==="loan"){setLoanSetup({request:"create-"+crypto.randomUUID(),name:form.name,bank:form.bankName});setModal(null);return;}
+        if(form.type==="loan"){await loansAPI.create(loanPayload(form));toast.success("Loan account created");await fetchAccounts();setLoanRevision(v=>v+1);setModal(null);setInitialType("savings");return;}
         // Create: opening balance is set once and never changed by edits
         const balance = form.trackBalance && form.openingBalance
           ? parseFloat(form.openingBalance) || 0 : 0;
@@ -765,7 +811,7 @@ export function AccountsScreen() {
       {/* ── Net Worth Banner ── */}
       <NetWorthBanner accounts={accounts} visible={showBal} onToggle={() => setShowBal(v => !v)} />
 
-      {(filter==="all"||filter==="loan")&&<LoanPanel accounts={accounts} visible={showBal} onChanged={fetchAccounts} openRequest={loanSetup.request} initialName={loanSetup.name} initialBank={loanSetup.bank}/>}
+      {(filter==="all"||filter==="loan")&&<LoanPanel accounts={accounts} visible={showBal} onChanged={fetchAccounts} openRequest={location.state?.loanAction==="repay"?"repay":undefined} refreshToken={loanRevision} onAddLoan={()=>{setInitialType("loan");setModal("add");}}/>}
       {/* ── Account List ── */}
       <div className="px-4 space-y-2.5 pb-4">
         {isLoading && (
@@ -853,7 +899,8 @@ export function AccountsScreen() {
         {(modal === "add" || modal === "edit") && (
           <AccountModal key="acc-modal"
             editAccount={modal === "edit" ? editTarget : null}
-            onClose={() => { setModal(null); setEditTarget(null); }}
+            accounts={accounts} initialType={initialType}
+            onClose={() => { setModal(null); setEditTarget(null); setInitialType("savings"); }}
             onSave={saveAccount}
           />
         )}
