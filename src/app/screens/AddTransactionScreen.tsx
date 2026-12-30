@@ -1412,10 +1412,21 @@ export function AddTransactionScreen() {
         {errors.acc && <p className="text-rose-400 mt-0.5 mb-2 px-5" style={{ fontSize: 11 }}>{errors.acc}</p>}
 
         <div className="rounded-[14px] p-3 bg-[var(--surface)]">
-          <label htmlFor="transaction-payment-method" className="block text-xs text-[var(--ink-muted)] mb-2">Payment method (optional)</label>
-          <select id="transaction-payment-method" value={paymentMethod} onChange={e=>setPaymentMethod(isPaymentMethod(e.target.value)?e.target.value:"")} disabled={!selectedAcc.id} className="w-full rounded-xl px-3 py-2.5 bg-[var(--surface-raised)] text-[var(--ink)] text-sm" style={{colorScheme:"dark",border:"1px solid var(--divider)"}}>
-            <option value="">Not specified</option>{visibleMethods.map(m=><option key={m} value={m}>{PAYMENT_METHODS.find(p=>p.id===m)?.label}</option>)}
-          </select>
+          <fieldset disabled={!selectedAcc.id}>
+            <legend className="block text-xs text-[var(--ink-muted)] mb-2">Payment method (optional)</legend>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {(["", ...visibleMethods] as (PaymentMethod | "")[]).map(method => (
+                <label key={method || "none"} className="relative cursor-pointer">
+                  <input type="radio" name="transaction-payment-method" value={method} checked={paymentMethod === method}
+                    onChange={() => setPaymentMethod(method)} className="peer sr-only" />
+                  <span className="flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 py-2 text-sm font-medium text-center border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)] peer-checked:border-[var(--gold)] peer-checked:bg-[var(--gold)]/15 peer-checked:text-[var(--gold)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--gold)] peer-disabled:opacity-50">
+                    {paymentMethod === method && <span aria-hidden="true">✓</span>}
+                    {method ? PAYMENT_METHODS.find(p => p.id === method)?.label : "Not specified"}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           {selectedAcc.id&&isLegacyDigitalAccount(selectedAcc.type)?<p className="text-xs text-[var(--ink-muted)] mt-2">Existing digital-account entry. Select the actual bank account to reconcile it.</p>:selectedAcc.id&&methods.length===0?<p className="text-xs text-[var(--ink-muted)] mt-2">Set payment methods in Accounts if you want to record one.</p>:null}
         </div>
 
