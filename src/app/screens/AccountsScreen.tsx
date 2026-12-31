@@ -1,3 +1,4 @@
+import { DateField } from "../components/CalendarPicker";
 import {useLocation,useNavigate} from "react-router";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -440,14 +441,14 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
                 <label className="block text-sm">Loan amount (₹)<input aria-required="true" className={loanField} inputMode="decimal" placeholder="500000" value={l.principal} onChange={e=>setLoan("principal",e.target.value)}/></label>
                 <label className="block text-sm">Annual interest rate (%)<input className={loanField} inputMode="decimal" placeholder="e.g. 9.7 (optional)" value={l.annualRate} onChange={e=>setLoan("annualRate",e.target.value)}/></label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <label className="block text-sm">Loan received date<input aria-required="true" className={loanField} type="date" max={loanToday()} value={l.receivedDate} onChange={e=>setLoan("receivedDate",e.target.value)}/></label>
-                  <label className="block text-sm">Maturity date (optional)<input className={loanField} type="date" min={l.receivedDate} value={l.dueDate} onChange={e=>setLoan("dueDate",e.target.value)}/></label>
+                  <div className="block text-sm"><label htmlFor="loan-received-date">Loan received date</label><DateField id="loan-received-date" label="Loan received date" className={loanField} max={loanToday()} value={l.receivedDate} onChange={value=>setLoan("receivedDate",value)}/></div>
+                  <div className="block text-sm"><label htmlFor="loan-maturity-date">Maturity date (optional)</label><DateField id="loan-maturity-date" label="Maturity date" optional className={loanField} min={l.receivedDate} value={l.dueDate} onChange={value=>setLoan("dueDate",value)}/></div>
                 </div>
                 <label className="block text-sm">Loan type<select className={loanField} value={l.kind} onChange={e=>setLoan("kind",e.target.value)}>{["Gold","Home","Car","Personal","Education","Business","Other"].map(k=><option key={k}>{k}</option>)}</select></label>
                 <label className="block text-sm">Loan account reference (last 4, optional)<input className={loanField} value={l.reference} maxLength={4} onChange={e=>setLoan("reference",e.target.value.replace(/[^a-zA-Z0-9]/g,""))}/></label>
                 {l.mode==="new"?<label className="block text-sm">Receive into account<select aria-required="true" className={loanField} value={l.fundingId} onChange={e=>setLoan("fundingId",e.target.value)}><option value="">Select bank or cash account</option>{funding.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>:<>
                   <label className="block text-sm">Outstanding principal (₹)<input aria-required="true" className={loanField} inputMode="decimal" value={l.opening} onChange={e=>setLoan("opening",e.target.value)}/></label>
-                  <label className="block text-sm">Tracking start date<input aria-required="true" className={loanField} type="date" min={l.receivedDate} max={loanToday()} value={l.startDate} onChange={e=>setLoan("startDate",e.target.value)}/></label>
+                  <div className="block text-sm"><label htmlFor="loan-tracking-date">Tracking start date</label><DateField id="loan-tracking-date" label="Tracking start date" className={loanField} min={l.receivedDate} max={loanToday()} value={l.startDate} onChange={value=>setLoan("startDate",value)}/></div>
                 </>}
                 <p className="text-xs text-[var(--ink-muted)]">{l.mode==="new"?"Creates one bank inflow and an equal loan liability. Do not separately enter the same receipt.":"Records the balance without crediting your bank again. Interest estimates begin at the tracking start date."} Interest is an estimate, not a lender statement.</p>
                 {errors.loan&&<p role="alert" className="text-xs text-rose-400">{errors.loan}</p>}

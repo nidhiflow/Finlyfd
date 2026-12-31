@@ -1,3 +1,5 @@
+import { CalendarGrid, CalendarSheet, calendarPrimary, calendarSecondary } from "../components/CalendarPicker";
+import { dateLabel } from "../services/calendarDates";
 import {suggestsLoanRepayment,UNLINKED_LOAN_EXPENSE,repaymentSplit,indianDay} from "../services/loanExpense";
 import { isAllocationCategory } from '../services/cashFlow';
 import { categorySelection } from '../services/categorySelection';
@@ -47,7 +49,6 @@ type TxType = "expense" | "income" | "transfer";
 
 
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 // ─── Camera Modal ──────────────────────────────────────────────────────────────
 function CameraModal({ onCapture, onClose }: { onCapture: (base64: string) => void, onClose: () => void }) {
@@ -302,170 +303,39 @@ function AccountSheet({ selected, onSelect, onClose, excludeId, accounts, loadin
 }
 
 // ─── Date Picker Modal ─────────────────────────────────────────────────────────
-function DatePickerModal({ date, onSelect, onClose }: {
-  date: Date; onSelect: (d: Date) => void; onClose: () => void;
-}) {
-  const [view, setView] = useState(new Date(date));
-  const [pickedDate, setPickedDate] = useState(new Date(date));
-  const [hours, setHours] = useState(date.getHours());
-  const [minutes, setMinutes] = useState(date.getMinutes());
-  const today = new Date();
-
-  const daysInMonth = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
-  const firstDay = new Date(view.getFullYear(), view.getMonth(), 1).getDay();
-  const cells = Array.from({ length: firstDay + daysInMonth }, (_, i) => i < firstDay ? null : i - firstDay + 1);
-
-  const handleDayTap = (day: number) => {
-    setPickedDate(new Date(view.getFullYear(), view.getMonth(), day));
+function DatePickerModal({ date, onSelect, onClose, dateOnly=false }: {
+  date:Date;onSelect:(d:Date)=>void;onClose:()=>void;dateOnly?:boolean;
+}){
+  const [view,setView]=useState(new Date(date));
+  const [pickedDate,setPickedDate]=useState(new Date(date));
+  const [hours,setHours]=useState(date.getHours());
+  const [minutes,setMinutes]=useState(date.getMinutes());
+  const handleConfirm=()=>{
+    const final=new Date(pickedDate);
+    final.setHours(hours,minutes);
+    onSelect(final);onClose();
   };
-
-  const handleConfirm = () => {
-    const final = new Date(pickedDate);
-    final.setHours(hours);
-    final.setMinutes(minutes);
-    onSelect(final);
-    onClose();
+  const quick=(label:string)=>{
+    const d=new Date();
+    if(label==="Yesterday")d.setDate(d.getDate()-1);
+    else if(label==="This Week")d.setDate(d.getDate()-d.getDay());
+    setPickedDate(d);setView(d);
   };
-
-  const handleQuickSelect = (label: string) => {
-    const d = new Date();
-    if (label === "Yesterday") d.setDate(d.getDate() - 1);
-    else if (label === "This Week") d.setDate(d.getDate() - d.getDay());
-    setPickedDate(d);
-    setView(new Date(d.getFullYear(), d.getMonth(), 1));
-  };
-
-  const h12 = hours % 12 || 12;
-  const ampm = hours >= 12 ? "PM" : "AM";
-  const previewStr = `${pickedDate.getDate()} ${MONTHS_SHORT[pickedDate.getMonth()]} ${pickedDate.getFullYear()}, ${h12}:${minutes < 10 ? "0" + minutes : minutes} ${ampm}`;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-end"
-      style={{ background: "rgba(0,0,0,0.8)", backdropFilter: "blur(14px)" }}
-      onClick={onClose}>
-      <motion.div
-        initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
-        transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
-        onClick={e => e.stopPropagation()}
-        className="w-full max-w-md mx-auto rounded-t-[18px] p-5"
-        style={{ background: "var(--surface)", border: "1px solid var(--divider)", borderBottom: "none" }}>
-        <div className="flex justify-center mb-3">
-          <div className="w-9 h-1 rounded-full bg-ink/15" />
-        </div>
-
-        <p className="text-ink font-bold mb-2 text-center" style={{ fontSize: 17 }}>Select Date & Time</p>
-
-        {/* Selected preview */}
-        <div className="mb-4 py-2.5 px-4 rounded-xl text-center"
-          style={{ background: "rgba(212,162,76,0.12)", border: "1px solid rgba(212,162,76,0.25)" }}>
-          <p className="text-ink font-semibold" style={{ fontSize: 14 }}>{previewStr}</p>
-        </div>
-
-        {/* Month nav */}
-        <div className="flex items-center justify-between mb-4">
-          <button onClick={() => setView(v => new Date(v.getFullYear(), v.getMonth() - 1, 1))}
-            className="w-8 h-8 rounded-xl flex items-center justify-center bg-ink/7 active:scale-90 transition-transform">
-            <ChevronLeft className="w-4 h-4 text-ink/55" />
-          </button>
-          <p className="text-ink font-bold" style={{ fontSize: 16 }}>
-            {MONTHS_SHORT[view.getMonth()]} {view.getFullYear()}
-          </p>
-          <button onClick={() => setView(v => new Date(v.getFullYear(), v.getMonth() + 1, 1))}
-            className="w-8 h-8 rounded-xl flex items-center justify-center bg-ink/7 active:scale-90 transition-transform">
-            <ChevronRight className="w-4 h-4 text-ink/55" />
-          </button>
-        </div>
-        <div className="grid grid-cols-7 mb-2">
-          {DAYS.map(d => (
-            <p key={d} className="text-center text-ink/30 font-semibold" style={{ fontSize: 11 }}>{d}</p>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-y-1 mb-4">
-          {cells.map((day, i) => {
-            if (!day) return <div key={`e-${i}`} />;
-            const thisDate = new Date(view.getFullYear(), view.getMonth(), day);
-            const isToday = thisDate.toDateString() === today.toDateString();
-            const isSel = thisDate.toDateString() === pickedDate.toDateString();
-            return (
-              <motion.button key={day} whileTap={{ scale: 0.85 }}
-                onClick={() => handleDayTap(day)}
-                className="aspect-square rounded-full flex items-center justify-center"
-                style={{
-                  background: isSel ? "linear-gradient(135deg,#D4A24C,#D4A24C)" : isToday ? "rgba(212,162,76,0.18)" : "transparent",
-                  boxShadow: isSel ? "0 4px 12px rgba(212,162,76,0.45)" : "none",
-                }}>
-                <span style={{
-                  fontSize: 13, fontWeight: isSel || isToday ? 700 : 400,
-                  color: isSel ? "white" : isToday ? "#D4A24C" : "color-mix(in srgb, var(--ink) 65%, transparent)"
-                }}>
-                  {day}
-                </span>
-              </motion.button>
-            );
-          })}
-        </div>
-
-        {/* Time selector with stepper buttons */}
-        <div className="mb-4">
-          <p className="text-ink/38 mb-2" style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.5px" }}>TIME</p>
-          <div className="flex items-center gap-2">
-            <div className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl"
-              style={{ background: "var(--divider)", border: "1px solid var(--divider)" }}>
-              <button onClick={() => setHours(h => h > 0 ? h - 1 : 23)} className="w-7 h-7 rounded-lg bg-ink/8 flex items-center justify-center active:scale-90 transition-transform">
-                <ChevronLeft className="w-3.5 h-3.5 text-ink/50" />
-              </button>
-              <span className="w-8 text-center text-ink font-bold" style={{ fontSize: 18 }}>{hours < 10 ? `0${hours}` : hours}</span>
-              <button onClick={() => setHours(h => h < 23 ? h + 1 : 0)} className="w-7 h-7 rounded-lg bg-ink/8 flex items-center justify-center active:scale-90 transition-transform">
-                <ChevronRight className="w-3.5 h-3.5 text-ink/50" />
-              </button>
-              <span className="text-ink/30 mx-0.5" style={{ fontSize: 18 }}>:</span>
-              <button onClick={() => setMinutes(m => m > 0 ? m - 1 : 59)} className="w-7 h-7 rounded-lg bg-ink/8 flex items-center justify-center active:scale-90 transition-transform">
-                <ChevronLeft className="w-3.5 h-3.5 text-ink/50" />
-              </button>
-              <span className="w-8 text-center text-ink font-bold" style={{ fontSize: 18 }}>{minutes < 10 ? `0${minutes}` : minutes}</span>
-              <button onClick={() => setMinutes(m => m < 59 ? m + 1 : 0)} className="w-7 h-7 rounded-lg bg-ink/8 flex items-center justify-center active:scale-90 transition-transform">
-                <ChevronRight className="w-3.5 h-3.5 text-ink/50" />
-              </button>
-              <span className="text-ink/50 ml-1 font-semibold" style={{ fontSize: 12 }}>{ampm}</span>
-            </div>
-            <button
-              onClick={() => { const now = new Date(); setHours(now.getHours()); setMinutes(now.getMinutes()); }}
-              className="px-3 py-2.5 rounded-xl active:scale-95 transition-transform"
-              style={{ background: "rgba(212,162,76,0.18)", border: "1px solid rgba(212,162,76,0.3)", fontSize: 12, color: "#D4A24C", fontWeight: 600 }}>
-              Now
-            </button>
-          </div>
-        </div>
-
-        {/* Quick shortcuts */}
-        <div className="flex gap-2 mb-5">
-          {["Today", "Yesterday", "This Week"].map(s => (
-            <button key={s} onClick={() => handleQuickSelect(s)}
-              className="flex-1 py-2.5 rounded-xl text-center active:scale-95 transition-transform"
-              style={{ background: "color-mix(in srgb, var(--ink) 6%, transparent)", border: "1px solid var(--divider)", fontSize: 12, color: "color-mix(in srgb, var(--ink) 65%, transparent)", fontWeight: 600 }}>
-              {s}
-            </button>
-          ))}
-        </div>
-
-        {/* Action buttons */}
-        <div className="flex gap-3">
-          <motion.button whileTap={{ scale: 0.95 }} onClick={onClose}
-            className="flex-1 py-3.5 rounded-2xl text-center font-semibold"
-            style={{ background: "var(--divider)", border: "1px solid var(--divider)", fontSize: 14, color: "color-mix(in srgb, var(--ink) 60%, transparent)" }}>
-            Cancel
-          </motion.button>
-          <motion.button whileTap={{ scale: 0.95 }} onClick={handleConfirm}
-            className="flex-1 py-3.5 rounded-2xl text-center font-bold"
-            style={{ background: "linear-gradient(135deg,#D4A24C,#D4A24C)", boxShadow: "0 4px 16px rgba(212,162,76,0.4)", fontSize: 14, color: "var(--ink)" }}>
-            Save
-          </motion.button>
-        </div>
-      </motion.div>
-    </motion.div>
-  );
+  return <CalendarSheet title={dateOnly?"Select end date":"Select date & time"} onClose={onClose}>
+    <p className="text-sm font-semibold text-center rounded-xl bg-[var(--surface-raised)] p-2 mb-2">{dateLabel(pickedDate)}{!dateOnly&&", "+(hours%12||12)+":"+String(minutes).padStart(2,"0")+" "+(hours>=12?"PM":"AM")}</p>
+    <CalendarGrid view={view} onView={setView} selected={pickedDate} onSelect={setPickedDate}/>
+    {!dateOnly&&<div className="mt-3 flex gap-2 items-end">
+      <label className="flex-1 min-w-0 text-xs text-[var(--ink-muted)]">Hour (24h)
+        <select aria-label="Hour" value={hours} onChange={e=>setHours(Number(e.target.value))} className="block w-full min-h-10 mt-1 rounded-xl px-2 bg-[var(--surface-raised)] text-[var(--ink)]">{Array.from({length:24},(_,i)=><option key={i} value={i}>{String(i).padStart(2,"0")}</option>)}</select>
+      </label>
+      <label className="flex-1 min-w-0 text-xs text-[var(--ink-muted)]">Minute
+        <select aria-label="Minute" value={minutes} onChange={e=>setMinutes(Number(e.target.value))} className="block w-full min-h-10 mt-1 rounded-xl px-2 bg-[var(--surface-raised)] text-[var(--ink)]">{Array.from({length:60},(_,i)=><option key={i} value={i}>{String(i).padStart(2,"0")}</option>)}</select>
+      </label>
+      <button type="button" className={calendarSecondary+" flex-none"} onClick={()=>{const now=new Date();setHours(now.getHours());setMinutes(now.getMinutes());}}>Now</button>
+    </div>}
+    <div className="flex gap-2 mt-3">{["Today","Yesterday","This Week"].map(s=><button key={s} type="button" className={calendarSecondary+" text-xs"} onClick={()=>quick(s)}>{s}</button>)}</div>
+    <div className="flex gap-2 mt-3"><button type="button" className={calendarSecondary} onClick={onClose}>Cancel</button><button type="button" className={calendarPrimary} onClick={handleConfirm}>Save</button></div>
+  </CalendarSheet>;
 }
 
 // ─── Success Overlay ───────────────────────────────────────────────────────────
@@ -1358,7 +1228,7 @@ export function AddTransactionScreen() {
                   {recurEndType === "on_date" && (
                     <button onClick={() => setShowRecurEndDate(true)}
                       className="w-full text-right mt-1" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                      Selected: {recurEndDate ? fmtDate(recurEndDate) : "Not Set"}
+                      <span className="inline-flex items-center gap-2"><Calendar size={14}/> {recurEndDate ? dateLabel(recurEndDate) : "Select end date"}</span>
                     </button>
                   )}
                   {recurEndType === "after_n" && <input type="number" min="1" max="10000" value={recurOccurrences} onChange={e => setRecurOccurrences(e.target.value)} placeholder="Total occurrences including first" className="w-full rounded-lg bg-transparent border border-ink/10 p-2 text-ink" />}
@@ -1436,7 +1306,7 @@ export function AddTransactionScreen() {
       </AnimatePresence>
       <AnimatePresence>
         {showRecurEndDate && (
-          <DatePickerModal key="recur-end-date" date={recurEndDate || new Date()} onSelect={setRecurEndDate as any} onClose={() => setShowRecurEndDate(false)} />
+          <DatePickerModal key="recur-end-date" dateOnly date={recurEndDate || new Date()} onSelect={setRecurEndDate} onClose={() => setShowRecurEndDate(false)} />
         )}
       </AnimatePresence>
       <AnimatePresence>

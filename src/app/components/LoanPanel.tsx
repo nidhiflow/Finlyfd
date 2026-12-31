@@ -1,3 +1,5 @@
+import { DateField } from "./CalendarPicker";
+import { isAllowedDate, parseDateKey } from "../services/calendarDates";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { LoanSummary } from "./LoanSummary";
@@ -23,7 +25,7 @@ export function LoanPanel({accounts,visible,onChanged,openRequest,refreshToken,o
   useEffect(()=>{void load();},[refreshToken]);
   useEffect(()=>{if(openRequest)document.getElementById("loan-accounts")?.scrollIntoView({behavior:"smooth",block:"start"});},[openRequest]);
   const beginRepay=(loan:TrackedLoan)=>{setRepaying(loan);setPrincipalPay("");setInterestPay("");setFundingId("");setPayDate(today());setMethod("");setSettled(false);setRequestId(crypto.randomUUID());};
-  const repay=async()=>{if(busy||!repaying)return;const invalid=validateLoanRepayment(principalPay,interestPay,repaying.outstanding,settled);if(invalid){toast.error(invalid);return;}setBusy(true);try{const updated=await loansAPI.repay(repaying.id,{request_id:requestId,principal:principalPay||"0",interest:interestPay||"0",date:payDate,fundingId,settled,payment_method:method||null});setRepaying(null);toast.success(updated.status==="closed"?"Loan closed":"Repayment saved");await load();await onChanged();}catch(e:any){toast.error(e.message||"Could not record repayment");}finally{setBusy(false);}};
+  const repay=async()=>{if(busy||!repaying)return;const paymentDay=parseDateKey(payDate);if(!paymentDay||!isAllowedDate(paymentDay,repaying.startDate,today())){toast.error("Choose a payment date between the tracking start date and today");return;}const invalid=validateLoanRepayment(principalPay,interestPay,repaying.outstanding,settled);if(invalid){toast.error(invalid);return;}setBusy(true);try{const updated=await loansAPI.repay(repaying.id,{request_id:requestId,principal:principalPay||"0",interest:interestPay||"0",date:payDate,fundingId,settled,payment_method:method||null});setRepaying(null);toast.success(updated.status==="closed"?"Loan closed":"Repayment saved");await load();await onChanged();}catch(e:any){toast.error(e.message||"Could not record repayment");}finally{setBusy(false);}};
   const principalAmount=repaymentAmount(principalPay),interestAmount=repaymentAmount(interestPay);
   const totalPayment=principalAmount===null||interestAmount===null?null:(Math.round(principalAmount*100)+Math.round(interestAmount*100))/100;
   const selectedFunding=funding.find(a=>a.id===fundingId);
@@ -48,7 +50,7 @@ export function LoanPanel({accounts,visible,onChanged,openRequest,refreshToken,o
         <p className="text-sm text-[var(--ink-muted)]">Total payment: {totalPayment===null?"—":money(totalPayment)}. Use the principal/interest split from your bank statement.</p>
         {totalPayment!==null&&totalPayment>0&&<><label className="block text-sm">Pay from<select required className={field} value={fundingId} onChange={e=>{setFundingId(e.target.value);setMethod("");}}><option value="">Select account</option>{funding.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
         <fieldset><legend className="text-xs text-[var(--ink-muted)]">Payment method (optional)</legend><div className="grid grid-cols-2 gap-2">{methods.map(m=><label key={m||"none"} className="relative"><input className="peer sr-only" type="radio" name="loan-payment-method" checked={method===m} onChange={()=>setMethod(m)}/><span className={secondary+" flex items-center justify-center peer-checked:border-[var(--gold)] peer-checked:text-[var(--gold)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--gold)]"}>{PAYMENT_METHODS.find(p=>p.id===m)?.label}</span></label>)}</div></fieldset></>}
-        <label className="block text-sm">Payment / settlement date<input className={field} required type="date" value={payDate} min={l.startDate} max={today()} onChange={e=>setPayDate(e.target.value)}/></label>
+        <div className="block text-sm"><label htmlFor="loan-payment-date">Payment / settlement date</label><DateField id="loan-payment-date" label="Payment / settlement date" className={field} value={payDate} min={l.startDate} max={today()} onChange={setPayDate}/></div>
         {principalAmount!==null&&Math.round((l.outstanding-principalAmount)*100)===0&&<label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={settled} onChange={e=>setSettled(e.target.checked)}/>My lender confirms all principal, interest and fees are settled. Close this loan.</label>}
         <button type="submit" disabled={busy} className={primary}>{busy?"Saving…":settled?"Save and close loan":"Save repayment"}</button>
         <button type="button" disabled={busy} className={secondary+" w-full"} onClick={()=>setRepaying(null)}>Cancel</button>
