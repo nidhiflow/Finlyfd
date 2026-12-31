@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { LoanPanel } from "../components/LoanPanel";
+import { AccountBalanceBanner } from "../components/AccountBalanceBanner";
 import { accountsAPI, authAPI, loansAPI } from "../services/api";
 import { PAYMENT_METHODS, PaymentMethod as PaymentMode, isLegacyDigitalAccount, suggestedPaymentMethods, isPaymentMethod } from "../services/paymentMethods";
 import { hasPremium } from "../services/features";
@@ -105,57 +106,6 @@ const fmtBal = (n: number) =>
 
 const typeInfo = (t: AccountType) =>
   isLegacyDigitalAccount(t)?LEGACY_TYPE:ACCOUNT_TYPES.find(x => x.id === t) ?? ACCOUNT_TYPES[0];
-
-// ─── Net Worth Banner ──────────────────────────────────────────────────────────
-function NetWorthBanner({ accounts, visible, onToggle }: {
-  accounts: Account[]; visible: boolean; onToggle: () => void;
-}) {
-  const tracked = accounts.filter(a => a.trackBalance);
-  const totalBalance = tracked.reduce((s, a) => s + a.balance, 0);
-  const primary = accounts.find(a => a.isPrimary);
-
-  return (
-    <div className="mx-4 mb-4 rounded-[18px] overflow-hidden relative"
-      style={{
-        background: "var(--surface)",
-        border: "1px solid var(--divider)",
-      }}>
-      {/* Glow orb */}
-      <div className="absolute -top-8 -left-8 w-32 h-32 rounded-full pointer-events-none"
-        style={{ background: "radial-gradient(circle,rgba(212,162,76,0.18) 0%,transparent 70%)" }} />
-      <div className="absolute -bottom-8 -right-8 w-32 h-32 rounded-full pointer-events-none"
-        style={{ background: "radial-gradient(circle,rgba(212,162,76,0.12) 0%,transparent 70%)" }} />
-
-      <div className="relative z-10 p-5">
-        <div className="flex items-start justify-between mb-1">
-          <p style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-faint)", letterSpacing: "0.6px" }}>TOTAL BALANCE</p>
-          <button onClick={onToggle}
-            className="w-7 h-7 rounded-[14px] flex items-center justify-center"
-            style={{ background: "var(--surface-raised)" }}>
-            {visible ? <Eye className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--ink-faint)" }} /> : <EyeOff className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--ink-faint)" }} />}
-          </button>
-        </div>
-
-        <p className="font-fraunces tabular-nums" style={{ fontSize: 32, fontWeight: 500, letterSpacing: "-0.5px", color: "var(--ink)" }}>
-          {visible ? fmtBal(totalBalance) : "₹ ••••••"}
-        </p>
-
-        {primary && (
-          <div className="mt-4 flex items-center gap-2 px-3 py-2 rounded-[14px]"
-            style={{ background: "rgba(212,162,76,0.08)", border: "1px solid rgba(212,162,76,0.18)" }}>
-            <Star className="w-3 h-3" strokeWidth={1.75} style={{ fill: "var(--gold)", color: "var(--gold)" }} />
-            <p style={{ fontSize: 11, color: "var(--ink-muted)" }}>
-              Primary: <span className="font-semibold" style={{ color: "var(--ink)" }}>{primary.name}</span>
-              {primary.trackBalance && (
-                <span className="font-fraunces tabular-nums" style={{ color: "var(--ink-faint)" }}>  {visible ? fmtBal(primary.balance) : "••••"}</span>
-              )}
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
 // ─── Account Card ──────────────────────────────────────────────────────────────
 function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
@@ -638,13 +588,14 @@ export function AccountsScreen() {
   const [showSearch, setShowSearch] = useState(false);
   const [showBal, setShowBal] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
+  const [accountsError,setAccountsError]=useState(false);
   const [showUpgradeGate, setShowUpgradeGate] = useState(false);
 
   const handleSyncBankClick = () => toast.info("Live bank synchronization is not available. Add accounts and transactions manually.");
   // ── LOAD API DATA ────────────────────────────────────────────────────────────
   const fetchAccounts = async () => {
     try {
-      setIsLoading(true);
+      setIsLoading(true);setAccountsError(false);
       const data = await accountsAPI.getAll();
       const mapped: Account[] = data.map((a: any) => ({
         id: a.id,
@@ -663,7 +614,7 @@ export function AccountsScreen() {
       setAccounts(mapped);
     } catch (err) {
       console.error(err);
-      toast.error("Failed to load accounts");
+      setAccountsError(true);toast.error("Failed to load accounts");
     } finally {
       setIsLoading(false);
     }
@@ -809,7 +760,7 @@ export function AccountsScreen() {
       </div>
 
       {/* ── Net Worth Banner ── */}
-      <NetWorthBanner accounts={accounts} visible={showBal} onToggle={() => setShowBal(v => !v)} />
+      <AccountBalanceBanner accounts={accounts} visible={showBal} onToggle={() => setShowBal(v => !v)} loading={isLoading} error={accountsError}/>
 
       {(filter==="all"||filter==="loan")&&<LoanPanel accounts={accounts} visible={showBal} onChanged={fetchAccounts} openRequest={location.state?.loanAction==="repay"?"repay":undefined} refreshToken={loanRevision} onAddLoan={()=>{setInitialType("loan");setModal("add");}}/>}
       {/* ── Account List ── */}

@@ -23,7 +23,7 @@ export function MonthlyBalancePanel({data,pending,onChange}:{data:MonthlyBalance
   const previous=carryMonthName(data.month,-1);
   return <section aria-label="Monthly carry-forward" className="rounded-[18px] p-4 bg-[var(--surface)] border border-[var(--divider)] text-[var(--ink)]">
     <div className="flex items-center justify-between gap-3">
-      <h3 className="min-w-0 text-sm font-semibold text-[var(--ink)]">Carry forward balance</h3>
+      <h3 className="min-w-0 text-sm font-semibold text-[var(--ink)]">Carry forward bank &amp; cash</h3>
       <Toggle label={"Carry forward into "+carryMonthName(data.month)} checked={data.enabled} disabled={pending} onChange={()=>onChange(!data.enabled,"month")}/>
     </div>
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -35,7 +35,7 @@ export function MonthlyBalancePanel({data,pending,onChange}:{data:MonthlyBalance
       <span>{expanded?"Hide details":data.canSetAutomatic?"Account details & automatic carry forward":"Account details"}</span><ChevronDown className={"w-4 h-4 shrink-0 "+(expanded?"rotate-180":"")}/>
     </button>
     {expanded&&<div className="space-y-3 mt-2">
-      <p className="text-xs text-[var(--ink-muted)]">Only recorded bank and cash balances at the start of this month are included. No new income or transactions are created; your account balances and history never change when you toggle this.</p>
+      <p className="text-xs text-[var(--ink-muted)]">Only recorded bank and cash balances at the start of this month are included. No new income or transactions are created; your account balances and history never change when you toggle this. Outstanding loans and unpaid interest always continue until settled.</p>
       <dl className="space-y-2">
         {carryForwardAccounts(data).map(a=><div key={a.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs border-t border-[var(--divider)] pt-2">
           <dt className="min-w-0 flex-1 text-[var(--ink-muted)] [overflow-wrap:anywhere]">{a.name}</dt>

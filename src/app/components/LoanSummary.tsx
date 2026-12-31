@@ -74,5 +74,8 @@ export function LoanSummary({ loan: l, visible, money }: {
       <dt className="text-[var(--ink-muted)]">Estimated unpaid interest</dt>
       <dd className="font-medium text-[var(--ink)] tabular-nums [overflow-wrap:anywhere]">{money(l.estimatedInterest)}</dd>
     </dl>}
+    {l.status!== "closed"&&l.estimatedInterest!=null&&<div className="flex flex-wrap justify-between gap-2 text-xs">
+      <span className="text-[var(--ink-muted)]">Estimated total due today</span><strong className="text-[var(--ink)] tabular-nums">{money(Math.round((l.outstanding+l.estimatedInterest)*100)/100)}</strong>
+    </div>}
   </div>;
 }

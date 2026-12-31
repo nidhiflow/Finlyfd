@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { LoanSummary } from "./LoanSummary";
+import { repaymentAmount, validateLoanRepayment } from "../services/loanBalances";
 import { loansAPI, type TrackedLoan } from "../services/api";
 import { availablePaymentMethods, PAYMENT_METHODS, type PaymentMethod } from "../services/paymentMethods";
 
@@ -22,14 +23,16 @@ export function LoanPanel({accounts,visible,onChanged,openRequest,refreshToken,o
   useEffect(()=>{void load();},[refreshToken]);
   useEffect(()=>{if(openRequest)document.getElementById("loan-accounts")?.scrollIntoView({behavior:"smooth",block:"start"});},[openRequest]);
   const beginRepay=(loan:TrackedLoan)=>{setRepaying(loan);setPrincipalPay("");setInterestPay("");setFundingId("");setPayDate(today());setMethod("");setSettled(false);setRequestId(crypto.randomUUID());};
-  const repay=async()=>{if(busy||!repaying)return;setBusy(true);try{const updated=await loansAPI.repay(repaying.id,{request_id:requestId,principal:principalPay||"0",interest:interestPay||"0",date:payDate,fundingId,settled,payment_method:method||null});setRepaying(null);toast.success(updated.status==="closed"?"Loan closed":"Repayment saved");await load();await onChanged();}catch(e:any){toast.error(e.message||"Could not record repayment");}finally{setBusy(false);}};
+  const repay=async()=>{if(busy||!repaying)return;const invalid=validateLoanRepayment(principalPay,interestPay,repaying.outstanding,settled);if(invalid){toast.error(invalid);return;}setBusy(true);try{const updated=await loansAPI.repay(repaying.id,{request_id:requestId,principal:principalPay||"0",interest:interestPay||"0",date:payDate,fundingId,settled,payment_method:method||null});setRepaying(null);toast.success(updated.status==="closed"?"Loan closed":"Repayment saved");await load();await onChanged();}catch(e:any){toast.error(e.message||"Could not record repayment");}finally{setBusy(false);}};
+  const principalAmount=repaymentAmount(principalPay),interestAmount=repaymentAmount(interestPay);
+  const totalPayment=principalAmount===null||interestAmount===null?null:(Math.round(principalAmount*100)+Math.round(interestAmount*100))/100;
   const selectedFunding=funding.find(a=>a.id===fundingId);
   const methods=selectedFunding?availablePaymentMethods(selectedFunding.type,selectedFunding.hasConfiguredModes?selectedFunding.paymentModes??[]:null):[];
   const money=(n:number)=>visible?fmt(n):"₹ ••••";
   const openLoans=loans.filter(l=>l.status!=="closed"),closedLoans=loans.filter(l=>l.status==="closed");
   return <section id="loan-accounts" className="mx-4 mb-4 rounded-[18px] bg-[var(--surface)] border border-[var(--divider)] p-4 space-y-3 scroll-mt-16 text-[var(--ink)]">
     <div className="flex items-center justify-between gap-2"><h2 className="font-semibold text-[var(--ink)]">Loan accounts</h2><button className={secondary} onClick={onAddLoan}>+ Add loan</button></div>
-    <p className="text-sm text-[var(--ink-muted)]">See what you owe and record repayments.</p>
+    <p className="text-sm text-[var(--ink-muted)]">Open loans and unpaid interest stay active until settled, regardless of month carry forward.</p>
     {loading&&<p className="text-sm text-[var(--ink-muted)]">Loading loans…</p>}
     {error&&<p role="alert" className="text-sm text-[var(--expense)]">{error} <button className="underline" onClick={load}>Retry</button></p>}
     {!loading&&!error&&!loans.length&&<p className="text-sm text-[var(--ink-muted)]">No tracked loans yet. Create a new loan or record the outstanding balance of an existing loan.</p>}
@@ -40,13 +43,13 @@ export function LoanPanel({accounts,visible,onChanged,openRequest,refreshToken,o
       {history===l.id&&l.lastRepayment&&<div className="space-y-2"><button type="button" disabled={busy} className={secondary+" w-full text-[var(--expense)]"} onClick={()=>setCorrectId(correctId===l.id?"":l.id)}>{correctId===l.id?"Cancel correction":"Correct latest mistaken repayment"}</button>{correctId===l.id&&<><p className="text-sm text-[var(--ink-muted)]">Remove the recorded payment from {l.lastRepayment.date}: {money(l.lastRepayment.principal)} principal + {money(l.lastRepayment.interest)} interest. This restores the tracked bank balance and reopens the loan if necessary. Only use this if the entry was wrong, not if you actually paid the lender.</p><button className={primary} disabled={busy} onClick={async()=>{setBusy(true);try{await loansAPI.correctLast(l.id,l.lastRepayment!.request);setCorrectId("");toast.success("Mistaken repayment corrected");await load();await onChanged();}catch(e:any){toast.error(e.message);}finally{setBusy(false);}}}>Confirm correction</button></>}</div>}
       {repaying?.id===l.id&&<form className="space-y-3 p-3 rounded-xl bg-[var(--surface)] text-[var(--ink)]" onSubmit={e=>{e.preventDefault();void repay();}}>
         <h4 className="font-semibold text-[var(--ink)]">Record repayment</h4>
-        <label className="block text-sm">Principal paid (₹)<input className={field} type="number" step="0.01" min="0" max={l.outstanding} value={principalPay} onChange={e=>{setPrincipalPay(e.target.value);setSettled(false);}}/></label>
-        <label className="block text-sm">Interest paid (₹)<input className={field} type="number" step="0.01" min="0" value={interestPay} onChange={e=>{setInterestPay(e.target.value);setSettled(false);}}/></label>
-        <p className="text-sm text-[var(--ink-muted)]">Total payment: {money(Number(principalPay||0)+Number(interestPay||0))}. Use the principal/interest split from your bank statement.</p>
-        {(Number(principalPay||0)+Number(interestPay||0)>0)&&<><label className="block text-sm">Pay from<select required className={field} value={fundingId} onChange={e=>{setFundingId(e.target.value);setMethod("");}}><option value="">Select account</option>{funding.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <label className="block text-sm">Principal paid (₹)<input className={field} type="text" inputMode="decimal" placeholder="0.00" value={principalPay} onChange={e=>{setPrincipalPay(e.target.value);setSettled(false);}}/></label>
+        <label className="block text-sm">Interest paid (₹)<input className={field} type="text" inputMode="decimal" placeholder="0.00" value={interestPay} onChange={e=>{setInterestPay(e.target.value);setSettled(false);}}/></label>
+        <p className="text-sm text-[var(--ink-muted)]">Total payment: {totalPayment===null?"—":money(totalPayment)}. Use the principal/interest split from your bank statement.</p>
+        {totalPayment!==null&&totalPayment>0&&<><label className="block text-sm">Pay from<select required className={field} value={fundingId} onChange={e=>{setFundingId(e.target.value);setMethod("");}}><option value="">Select account</option>{funding.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
         <fieldset><legend className="text-xs text-[var(--ink-muted)]">Payment method (optional)</legend><div className="grid grid-cols-2 gap-2">{methods.map(m=><label key={m||"none"} className="relative"><input className="peer sr-only" type="radio" name="loan-payment-method" checked={method===m} onChange={()=>setMethod(m)}/><span className={secondary+" flex items-center justify-center peer-checked:border-[var(--gold)] peer-checked:text-[var(--gold)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--gold)]"}>{PAYMENT_METHODS.find(p=>p.id===m)?.label}</span></label>)}</div></fieldset></>}
         <label className="block text-sm">Payment / settlement date<input className={field} required type="date" value={payDate} min={l.startDate} max={today()} onChange={e=>setPayDate(e.target.value)}/></label>
-        {Math.round((l.outstanding-Number(principalPay||0))*100)===0&&<label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={settled} onChange={e=>setSettled(e.target.checked)}/>My lender confirms all principal, interest and fees are settled. Close this loan.</label>}
+        {principalAmount!==null&&Math.round((l.outstanding-principalAmount)*100)===0&&<label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={settled} onChange={e=>setSettled(e.target.checked)}/>My lender confirms all principal, interest and fees are settled. Close this loan.</label>}
         <button type="submit" disabled={busy} className={primary}>{busy?"Saving…":settled?"Save and close loan":"Save repayment"}</button>
         <button type="button" disabled={busy} className={secondary+" w-full"} onClick={()=>setRepaying(null)}>Cancel</button>
       </form>}

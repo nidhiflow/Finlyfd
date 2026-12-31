@@ -24,7 +24,7 @@ function Rail({ label, selectedId, itemOrder, headerAction, children }: {
   };
 
   return <div className="min-w-0 max-w-full">
-    <div className="flex items-center justify-between gap-2 mb-1">
+    <div className="flex items-center justify-between gap-2 mb-0.5">
       <p className="text-xs font-medium text-[var(--ink-muted)]">{label}</p>
       <div className="flex items-center gap-1">
         {headerAction}
@@ -106,15 +106,15 @@ export function TransactionCategoryPicker({categories,categoryId,subId,pinnedIds
   const category = categories.find(c => c.id === categoryId);
   return <section aria-label="Transaction category selection" className="min-w-0 max-w-full text-[var(--ink)]">
     <Rail label="Categories" selectedId={categoryId} itemOrder={categories.map(c => c.id).join("|")} headerAction={category&&<button type="button" onClick={onClear} className="flex items-center gap-1 min-h-7 px-1 text-xs text-[var(--ink-muted)]"><X aria-hidden="true" className="w-3 h-3"/>Clear</button>}>
-      <button type="button" aria-label="Create a new category" onClick={onNewCategory} className="w-[66px] min-h-[66px] flex flex-col items-center justify-center gap-1 shrink-0 rounded-xl border border-dashed text-xs font-semibold text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-[var(--gold)]" style={{borderColor:accent}}>
-        <Plus aria-hidden="true" className="w-5 h-5" style={{color:accent}}/>New
+      <button type="button" aria-label="Create a new category" onClick={onNewCategory} className="w-[66px] min-h-[60px] flex flex-col items-center justify-center gap-1 shrink-0 rounded-xl border border-dashed text-xs font-semibold text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-[var(--gold)]" style={{borderColor:accent}}>
+        <Plus aria-hidden="true" className="w-4 h-4" style={{color:accent}}/>New
       </button>
       {categories.map(c => {
         const selected = categoryId === c.id;
         const pinned = pinnedIds.includes(c.id);
         return <div key={c.id} data-selected={selected} className="relative shrink-0 flex" style={{width:c.name.length>22?124:96}}>
-          <button type="button" aria-label={c.name} aria-pressed={selected} onClick={()=>onCategory(c.id)} className="w-full min-h-[66px] flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 pt-2 pb-1.5 text-xs font-medium text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--gold)]" style={choiceStyle(selected,accent)}>
-            {c.icon ? <c.icon aria-hidden="true" className="w-5 h-5" style={{color:selected?accent:"var(--ink-muted)"}}/> : <span aria-hidden="true" className="text-lg leading-none">{c.emoji}</span>}
+          <button type="button" aria-label={c.name} aria-pressed={selected} onClick={()=>onCategory(c.id)} className="w-full min-h-[60px] flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 pt-1.5 pb-1 text-xs font-medium text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--gold)]" style={choiceStyle(selected,accent)}>
+            {c.icon ? <c.icon aria-hidden="true" className="w-4 h-4" style={{color:selected?accent:"var(--ink-muted)"}}/> : <span aria-hidden="true" className="text-lg leading-none">{c.emoji}</span>}
             <span className="w-full leading-tight text-center [overflow-wrap:anywhere]">{c.name}</span>
           </button>
           <button type="button" aria-label={(pinned?"Unpin ":"Pin ")+c.name} aria-pressed={pinned} onClick={()=>onPin(c.id)} className="absolute top-0.5 right-0.5 w-6 h-6 rounded-full flex items-center justify-center bg-[var(--surface-raised)] focus-visible:ring-2 focus-visible:ring-[var(--gold)]">

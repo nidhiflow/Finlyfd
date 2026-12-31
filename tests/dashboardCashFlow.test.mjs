@@ -37,7 +37,8 @@ test('dashboard contains only the requested four main figures and one compact ca
   assert.match(hero,/>Balance<\/p>/);
   for(const label of ['Income','Expense','Investment'])assert.ok(hero.includes('"'+label+'"'));
   assert.doesNotMatch(hero,/Savings allocated|Remaining income|Total deductions|Investment withdrawals/);
-  assert.match(dash,/Outstanding principal today/);
+  assert.match(dash,/<CurrentLoanBalance/);
+  assert.match(readFileSync(new URL("../src/app/components/CurrentLoanBalance.tsx",import.meta.url),"utf8"),/Outstanding principal today/);
   assert.match(panel,/useState\(false\)/);
   assert.match(panel,/\{expanded&&<div/);
   assert.match(panel,/role="switch"/);
