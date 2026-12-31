@@ -476,18 +476,18 @@ export function SettingsScreen() {
       />
 
       {/* Profile Card */}
-      <div className="bg-gradient-to-br from-[#D4A24C] to-[#D4A24C] rounded-2xl p-6">
+      <div className="bg-[var(--surface)] border border-[var(--divider)] rounded-2xl p-4">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-ink/20 backdrop-blur-sm flex items-center justify-center overflow-hidden">
+          <div className="w-12 h-12 shrink-0 rounded-xl bg-[var(--surface-raised)] flex items-center justify-center overflow-hidden">
             {currentUser?.photo ? (
               <img src={currentUser.photo} alt="Avatar" className="w-full h-full object-cover" />
             ) : (
-              <User className="w-8 h-8 text-ink" />
+              <User className="w-6 h-6 text-[var(--savings)]" />
             )}
           </div>
-          <div>
-            <h2 className="text-xl font-bold text-ink">{currentUser?.name || "User"}</h2>
-            <p className="text-ink/80 text-sm">{currentUser?.email || "user@example.com"}</p>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-ink [overflow-wrap:anywhere]">{currentUser?.name || "User"}</h2>
+            <p className="text-[var(--ink-muted)] text-sm [overflow-wrap:anywhere]">{currentUser?.email || "user@example.com"}</p>
           </div>
         </div>
       </div>
@@ -515,7 +515,7 @@ export function SettingsScreen() {
       {/* Settings Sections */}
       {settingsSections.map((section) => (
         <div key={section.title}>
-          <h3 className="text-sm font-semibold text-ink/50 mb-3 uppercase tracking-wider px-1">
+          <h3 className="text-xs font-semibold text-[var(--ink-muted)] mb-2 px-1">
             {section.title}
           </h3>
           <div className="bg-[var(--surface)] rounded-2xl border border-[var(--divider)] overflow-hidden">
@@ -525,19 +525,19 @@ export function SettingsScreen() {
                 <button
                   key={item.label}
                   onClick={item.action}
-                  className={`w-full flex items-center justify-between px-4 py-4 hover:bg-ink/5 transition-colors ${
+                  className={`w-full min-h-12 flex items-center justify-between gap-2 px-3 py-3 hover:bg-ink/5 transition-colors ${
                     index !== section.items.length - 1 ? "border-b border-[var(--divider)]" : ""
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <Icon className="w-5 h-5 text-ink/70" />
-                    <span className="text-ink font-medium">{item.label}</span>
+                  <div className="flex items-center gap-3 min-w-0 text-left">
+                    <Icon className="w-4 h-4 shrink-0 text-[var(--ink-muted)]" />
+                    <span className="text-ink text-sm font-medium [overflow-wrap:anywhere]">{item.label}</span>
                   </div>
 
                   {item.isToggle ? (
                     <motion.div
                       whileTap={{ scale: 0.9 }}
-                      className="w-12 h-7 rounded-full p-1 transition-all duration-300"
+                      className="w-12 h-7 shrink-0 rounded-full p-1 transition-all duration-200"
                       style={{
                         background: item.value
                           ? "linear-gradient(135deg,#D4A24C,#D4A24C)"

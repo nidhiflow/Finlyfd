@@ -1,3 +1,4 @@
+import { LoadingRows } from "../components/FinlySkeleton";
 import { DateField } from "../components/CalendarPicker";
 import {useLocation,useNavigate} from "react-router";
 import { useState, useEffect } from "react";
@@ -115,7 +116,7 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
   onEdit: () => void; onDelete: () => void; onTogglePrimary: () => void;
 }) {
   const info = typeInfo(account.type);
-  const balColor = account.balance < 0 ? "var(--ink-faint)" : "var(--ink)";
+  const balColor = "var(--ink)";
 
   return (
     <motion.div
@@ -123,18 +124,18 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
       whileTap={{ scale: 0.978 }}
       className="relative rounded-[18px] overflow-hidden cursor-pointer"
       style={{
-        background: "linear-gradient(135deg,color-mix(in srgb, var(--ink) 5%, transparent) 0%,color-mix(in srgb, var(--ink) 2%, transparent) 100%)",
+        background: "var(--surface)",
         border: account.isPrimary
           ? "1px solid rgba(255,183,3,0.35)"
           : `1px solid var(--divider)`,
-        boxShadow: account.isPrimary ? "0 4px 20px rgba(255,183,3,0.10)" : "none",
+        boxShadow: "none",
       }}
     >
       {/* Color accent bar */}
       <div className="absolute left-0 top-3 bottom-3 w-[3px] rounded-full"
         style={{ background: `linear-gradient(180deg,${account.color},${account.color}55)` }} />
 
-      <div className="px-4 py-3.5">
+      <div className="px-3 py-3">
         {/* Row 1: icon + name + balance */}
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-[14px] flex-shrink-0 flex items-center justify-center relative"
@@ -152,22 +153,22 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
           </div>
 
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5">
-              <p className="text-ink font-semibold truncate" style={{ fontSize: 14 }}>{account.name}</p>
+            <div className="flex flex-wrap items-center gap-1">
+              <p className="text-ink font-semibold [overflow-wrap:anywhere]" style={{ fontSize: 14 }}>{account.name}</p>
               {account.isCustom && (
                 <span className="px-1.5 py-0.5 rounded-full flex-shrink-0"
                   style={{ fontSize: 9, fontWeight: 700, background: `${account.color}22`, color: account.color }}>CUSTOM</span>
               )}
             </div>
-            <p className="text-ink/38 mt-0.5 truncate" style={{ fontSize: 11 }}>
+            <p className="text-[var(--ink-muted)] mt-0.5 [overflow-wrap:anywhere]" style={{ fontSize: 11 }}>
               {info.label}{account.bankName ? ` · ${account.bankName}` : ""}
             </p>
           </div>
 
           {/* Balance */}
-          <div className="text-right flex-shrink-0">
+          <div className="text-right min-w-0 max-w-[42%]">
             {account.trackBalance ? (
-              <p className="font-fraunces font-bold tabular-nums" style={{ fontSize: 15, color: balColor }}>
+              <p className="font-inter font-semibold tabular-nums [overflow-wrap:anywhere]" style={{ fontSize: 14, color: balColor }}>
                 {visible ? fmtBal(account.balance) : "••••••"}
               </p>
             ) : (
@@ -177,20 +178,20 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
         </div>
 
         {/* Row 2: payment modes + actions */}
-        <div className="flex items-center justify-between mt-2.5 pl-14">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2">
           {/* Payment chips */}
           <div className="flex items-center gap-1.5 flex-wrap">
             {availablePaymentMethods(account.type,account.hasConfiguredModes?account.paymentModes:null).map(m => {
               const pm = PAYMENT_MODES.find(x => x.id === m);
               return pm ? (
                 <span key={m} className="flex items-center gap-1 px-2 py-0.5 rounded-full"
-                  style={{ background: `${account.color}14`, border: `1px solid ${account.color}25`, fontSize: 10, color: `${account.color}cc` }}>
+                  style={{ background: `${account.color}14`, border: `1px solid ${account.color}25`, fontSize: 11, color: "var(--ink-muted)" }}>
                   <pm.icon className="w-2.5 h-2.5" strokeWidth={1.75} /> {pm.label}
                 </span>
               ) : null;
             })}
             {account.upiId && (
-              <span className="px-2 py-0.5 rounded-full"
+              <span className="px-2 py-0.5 rounded-full max-w-full [overflow-wrap:anywhere]"
                 style={{ background: "rgba(212,162,76,0.12)", border: "1px solid rgba(212,162,76,0.12)", fontSize: 9, color: "#D4A24C" }}>
                 {account.upiId}
               </span>
@@ -199,19 +200,18 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
 
           {/* Action icons */}
           <div className="flex items-center gap-0.5 flex-shrink-0">
-            <motion.button whileTap={{ scale: 0.8 }} onClick={e => { e.stopPropagation(); onTogglePrimary(); }}
-              className="w-7 h-7 rounded-xl flex items-center justify-center transition-colors hover:bg-ink/6">
+            <motion.button whileTap={{ scale: 0.8 }} aria-label={account.isPrimary?"Remove primary account":"Set primary account"} aria-pressed={account.isPrimary} onClick={e => { e.stopPropagation(); onTogglePrimary(); }}
+              className="w-9 h-9 rounded-xl flex items-center justify-center transition-colors hover:bg-ink/6">
               <Star className={`w-3.5 h-3.5 transition-colors ${account.isPrimary ? "text-[var(--gold)] fill-[var(--gold)]" : "text-ink/28"}`} />
             </motion.button>
             <motion.button whileTap={{ scale: 0.8 }} aria-label={"Edit "+account.name} onClick={e => { e.stopPropagation(); onEdit(); }}
-              className="w-7 h-7 rounded-xl flex items-center justify-center transition-colors hover:bg-ink/6">
+              className="w-9 h-9 rounded-xl flex items-center justify-center transition-colors hover:bg-ink/6">
               <Pencil className="w-3 h-3 text-ink/38" />
             </motion.button>
-            <motion.button whileTap={{ scale: 0.8 }} onClick={e => { e.stopPropagation(); onDelete(); }}
-              className="w-7 h-7 rounded-xl flex items-center justify-center transition-colors hover:bg-rose-500/12">
+            <motion.button whileTap={{ scale: 0.8 }} aria-label={"Delete "+account.name} onClick={e => { e.stopPropagation(); onDelete(); }}
+              className="w-9 h-9 rounded-xl flex items-center justify-center transition-colors hover:bg-rose-500/12">
               <Trash2 className="w-3 h-3 text-rose-400/55" />
             </motion.button>
-            <ChevronRight className="w-4 h-4 text-ink/20 ml-0.5" />
           </div>
         </div>
       </div>
@@ -563,7 +563,7 @@ function DeleteModal({ name, onClose, onConfirm }: { name: string; onClose: () =
           </button>
           <motion.button whileTap={{ scale: 0.96 }} onClick={onConfirm}
             className="flex-1 py-3.5 rounded-[14px] font-bold"
-            style={{ background: "var(--expense)", color: "var(--ink)", fontSize: 14 }}>
+            style={{ background: "var(--coral)", color: "#241310", fontSize: 14 }}>
             Delete
           </motion.button>
         </div>
@@ -731,7 +731,7 @@ export function AccountsScreen() {
       </AnimatePresence>
 
       {/* ── Top row: search toggle + filter ── */}
-      <div className="px-4 pt-4 pb-3 flex items-center justify-between">
+      <div className="px-4 pt-3 pb-3 flex flex-wrap gap-2 items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="w-1.5 h-1.5 rounded-full bg-[#D4A24C]" />
           <p className="text-ink/35" style={{ fontSize: 11, fontWeight: 500 }}>
@@ -740,7 +740,8 @@ export function AccountsScreen() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => { setShowSearch(v => !v); if (showSearch) setSearch(""); }}
+          <button type="button" aria-label="Add account" onClick={() => { setEditTarget(null); if(!hasPremium(authAPI.getCurrentUser())&&accounts.some(a=>!isLegacyDigitalAccount(a.type)))setShowUpgradeGate(true);else setModal("add"); }} className="min-h-9 px-2.5 rounded-xl bg-[var(--gold)] text-[#241B0A] text-xs font-semibold flex items-center gap-1"><Plus className="w-4 h-4" aria-hidden="true"/> Add account</button>
+          <button aria-label="Search accounts" onClick={() => { setShowSearch(v => !v); if (showSearch) setSearch(""); }}
             className="w-8 h-8 rounded-xl flex items-center justify-center transition-all"
             style={{
               background: showSearch ? "rgba(212,162,76,0.22)" : "color-mix(in srgb, var(--ink) 6%, transparent)",
@@ -748,7 +749,7 @@ export function AccountsScreen() {
             }}>
             <Search className="w-4 h-4" style={{ color: showSearch ? "#D4A24C" : "color-mix(in srgb, var(--ink) 38%, transparent)" }} />
           </button>
-          <button onClick={() => setShowFilter(true)}
+          <button aria-label="Filter accounts" onClick={() => setShowFilter(true)}
             className="w-8 h-8 rounded-xl flex items-center justify-center transition-all"
             style={{
               background: filter !== "all" ? "rgba(212,162,76,0.22)" : "color-mix(in srgb, var(--ink) 6%, transparent)",
@@ -766,9 +767,7 @@ export function AccountsScreen() {
       {/* ── Account List ── */}
       <div className="px-4 space-y-2.5 pb-4">
         {isLoading && (
-          <div className="flex items-center justify-center py-16">
-            <p className="text-ink/38" style={{ fontSize: 14 }}>Loading accounts…</p>
-          </div>
+          <LoadingRows label="Loading accounts" count={3}/>
         )}
 
         {!isLoading && visible.length === 0 && (
@@ -819,7 +818,7 @@ export function AccountsScreen() {
                     style={{ background: `${t.color}12`, border: `1px solid ${t.color}25` }}>
                     <t.icon className="w-5 h-5" strokeWidth={1.75} style={{ color: t.color }} />
                     <span className="font-fraunces tabular-nums" style={{ fontSize: 11, fontWeight: 700, color: t.color }}>{cnt}</span>
-                    <span style={{ fontSize: 9.5, color: "color-mix(in srgb, var(--ink) 35%, transparent)", textAlign: "center", lineHeight: 1.2 }}>
+                    <span style={{ fontSize: 9.5, color: "var(--ink-muted)", textAlign: "center", lineHeight: 1.2 }}>
                       {t.label.replace(" Account", "").replace(" Wallet", "")}
                     </span>
                   </motion.button>
@@ -829,21 +828,6 @@ export function AccountsScreen() {
           </div>
         )}
       </div>
-
-      {/* ── FAB ── */}
-      <motion.button
-        whileTap={{ scale: 0.88 }}
-        aria-label="Add account" onClick={() => { setEditTarget(null); if(!hasPremium(authAPI.getCurrentUser())&&accounts.some(a=>!isLegacyDigitalAccount(a.type)))setShowUpgradeGate(true);else setModal("add"); }}
-        className="fixed z-40 flex items-center justify-center rounded-full"
-        style={{
-          bottom: 90, right: 20, width: 56, height: 56,
-          background: "var(--gold)",
-          boxShadow: "0 8px 32px rgba(212,162,76,0.6)",
-          animation: "accFabBreathe 3s ease-in-out infinite",
-        }}
-      >
-        <Plus className="w-6 h-6" strokeWidth={1.75} style={{ color: "#241B0A" }} />
-      </motion.button>
 
       {/* ── Modals ── */}
       <AnimatePresence>

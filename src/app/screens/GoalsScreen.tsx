@@ -1,3 +1,4 @@
+import { LoadingRows } from "../components/FinlySkeleton";
 import { DateField } from "../components/CalendarPicker";
 import {useAccess} from "../context/AccessContext";
 import { useState, useEffect, useRef } from "react";
@@ -457,13 +458,13 @@ function GoalCard({ goal, onClick }: { goal: Goal; onClick: () => void }) {
 
   return (
     <motion.div whileTap={{scale:0.98}} onClick={onClick}
-      className="rounded-2xl p-4 cursor-pointer relative overflow-hidden"
+      className="rounded-2xl p-3 cursor-pointer relative overflow-hidden"
       style={{
-        background: `linear-gradient(135deg,${goal.color}08 0%,color-mix(in srgb, var(--ink) 2%, transparent) 100%)`,
-        border: `1px solid ${goal.color}20`,
+        background: "var(--surface)",
+        border: "1px solid var(--divider)",
       }}>
       <div className="flex items-center gap-3 mb-3">
-        <div className="w-11 h-11 rounded-xl flex items-center justify-center"
+        <div className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center"
           style={{ background: `${goal.color}18`, border: `1px solid ${goal.color}30` }}>
           {(() => {
             const Icon = GOAL_ICONS.find(i => i.id === goal.emoji)?.icon;
@@ -471,27 +472,27 @@ function GoalCard({ goal, onClick }: { goal: Goal; onClick: () => void }) {
           })()}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-ink font-semibold text-sm truncate">{goal.name}</p>
+          <p className="text-ink font-semibold text-sm [overflow-wrap:anywhere]">{goal.name}</p>
           <p className="text-ink/35 text-[10px]">{goal.type.replace("-", " ")}{goal.targetDate?" · "+goal.targetDate:""}</p>
         </div>
         <ChevronRight className="w-4 h-4 text-ink/20 flex-shrink-0" />
       </div>
 
-      <div className="flex items-end justify-between mb-2">
-        <p className="font-fraunces tabular-nums text-sm font-bold" style={{ color: goal.color }}>{fmtINR(goal.saved)}</p>
-        <p className="font-fraunces tabular-nums text-ink/30 text-xs">{fmtINR(goal.target)}</p>
+      <div className="flex flex-wrap gap-2 items-end justify-between mb-2">
+        <p className="font-inter tabular-nums text-sm font-semibold [overflow-wrap:anywhere]" style={{ color: "var(--savings)" }}>{fmtINR(goal.saved)}</p>
+        <p className="font-inter tabular-nums text-[var(--ink-muted)] text-xs [overflow-wrap:anywhere]">{fmtINR(goal.target)}</p>
       </div>
 
-      <div className="h-2 rounded-full overflow-hidden bg-ink/10">
+      <div role="progressbar" aria-label="Goal progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="h-2 rounded-full overflow-hidden bg-ink/10">
         <motion.div
           className="h-full rounded-full"
           style={{ background: `linear-gradient(90deg,${goal.color},${goal.color}88)` }}
           initial={{ width: "0%" }}
           animate={{ width: `${progress}%` }}
-          transition={{ duration: 0.6, ease: [0.4, 0, 0.2, 1] }}
+          transition={{ duration: 0.24, ease: [0.4, 0, 0.2, 1] }}
         />
       </div>
-      <p className="text-right mt-1 text-[10px] font-semibold" style={{ color: `${goal.color}90` }}>{progress}%</p>
+      <p className="text-right mt-1 text-[10px] font-semibold" style={{ color: "var(--ink-muted)" }}>{progress}%</p>
     </motion.div>
   );
 }
@@ -717,6 +718,16 @@ export function GoalsScreen() {
         />
       </div>
 
+      <motion.button whileTap={{scale:0.9}}
+        aria-label="Add goal" onClick={() => { if(!premium){navigate("/dashboard/subscriptions");return;}setEditGoal(null); setShowForm(true); }}
+        className="ml-auto mb-3 px-4 min-h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-semibold text-[#241B0A]"
+        style={{
+          background: "linear-gradient(135deg,#D4A24C,#D4A24C)",
+          boxShadow: "none",
+        }}>
+        <Plus className="w-4 h-4" aria-hidden="true" /> Add goal
+      </motion.button>
+
       {/* Tabs */}
       <div className="flex gap-2 mb-5">
         {(["active", "completed"] as const).map(t => (
@@ -724,7 +735,7 @@ export function GoalsScreen() {
             className="flex-1 py-2.5 rounded-xl text-sm font-medium transition-all capitalize"
             style={{
               background: tab === t ? "rgba(212,162,76,0.15)" : "color-mix(in srgb, var(--ink) 4%, transparent)",
-              color: tab === t ? "#D4A24C" : "color-mix(in srgb, var(--ink) 35%, transparent)",
+              color: tab === t ? "var(--savings)" : "var(--ink-muted)",
               border: tab === t ? "1px solid rgba(212,162,76,0.3)" : "1px solid color-mix(in srgb, var(--ink) 6%, transparent)",
             }}>
             {t} ({t === "active" ? activeGoals.length : completedGoals.length})
@@ -733,7 +744,7 @@ export function GoalsScreen() {
       </div>
 
       {/* Goals List */}
-      {displayedGoals.length === 0 ? (
+      {isLoading && goals.length === 0 ? <LoadingRows label="Loading goals" count={3}/> : displayedGoals.length === 0 ? (
         <div className="flex flex-col items-center py-16">
           <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
             style={{ background: "color-mix(in srgb, var(--ink) 3%, transparent)", border: "1.5px dashed var(--divider)" }}>
@@ -753,17 +764,6 @@ export function GoalsScreen() {
           ))}
         </div>
       )}
-
-      {/* FAB */}
-      <motion.button whileTap={{scale:0.9}}
-        aria-label="Add goal" onClick={() => { if(!premium){navigate("/dashboard/subscriptions");return;}setEditGoal(null); setShowForm(true); }}
-        className="fixed bottom-24 right-5 w-14 h-14 rounded-full flex items-center justify-center z-40"
-        style={{
-          background: "linear-gradient(135deg,#D4A24C,#D4A24C)",
-          boxShadow: "0 6px 24px rgba(212,162,76,0.45), 0 0 40px rgba(212,162,76,0.15)",
-        }}>
-        <Plus className="w-6 h-6 text-ink" />
-      </motion.button>
 
       {/* Modals */}
       <AnimatePresence>

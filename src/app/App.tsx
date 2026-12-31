@@ -1,3 +1,4 @@
+import { MotionConfig } from "motion/react";
 import { RouterProvider } from 'react-router';
 import { Toaster } from 'sonner';
 import { GoogleOAuthProvider } from '@react-oauth/google';
@@ -27,6 +28,7 @@ export default function App() {
 
   return (
     <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+      <MotionConfig reducedMotion="user">
       <RouterProvider router={router} />
       {updateAvailable&&<aside role="status" className="fixed z-[120] top-3 left-3 right-3 mx-auto max-w-lg bg-[var(--surface)] border border-[var(--gold)] rounded-xl p-3 shadow-xl flex items-center gap-3 text-[var(--ink)]">
         <div className="flex-1 min-w-0"><p className="text-sm font-semibold">Finly update available</p><p className="text-xs text-[var(--ink-muted)] mt-1">Save any unfinished entry before refreshing.</p></div>
@@ -36,13 +38,14 @@ export default function App() {
         position="top-center"
         toastOptions={{
           style: {
-            background: '#1B2130',
+            background: 'var(--surface-raised)',
             border: '1px solid var(--divider)',
             color: "var(--ink)",
             fontSize: '13px',
           },
         }}
       />
+    </MotionConfig>
     </GoogleOAuthProvider>
   );
 }

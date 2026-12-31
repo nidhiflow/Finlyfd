@@ -1,3 +1,4 @@
+import { FinlySkeleton, LoadingRows } from "../components/FinlySkeleton";
 import { cashFlowView, type CashFlowView } from "../services/cashFlow";
 import { useState, useEffect, useRef, ComponentType } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -117,7 +118,7 @@ function PieChartSVG({
   chartType: ChartType;
 }) {
   const segments = buildSegments(data);
-  const animKey = useAnimKey(data.map(d => d.id).join(","));
+  const animKey = useAnimKey(data.map(d => d.id+":"+d.amount).join(","));
   const total = data.reduce((s, d) => s + d.amount, 0);
   const selected = data.find(d => d.id === selectedId);
   const selectedSegInfo = segments.find(s => s.cat.id === selectedId);
@@ -127,16 +128,16 @@ function PieChartSVG({
   const labeledSegs = segments.filter(s => s.cat.percentage >= LABEL_THRESHOLD);
 
   return (
-    <svg width="360" height="310" viewBox="0 0 360 310" style={{ overflow: "visible" }}>
+    <svg className="w-full max-w-[440px] h-auto mx-auto" viewBox="-48 12 456 286" role="img" aria-label={chartType==="income"?"Income breakdown":"Expense breakdown"}>
       <defs>
         {/* Glow filter */}
         <filter id="seg-glow" x="-30%" y="-30%" width="160%" height="160%">
-          <feGaussianBlur stdDeviation="5" result="blur" />
+          <feGaussianBlur stdDeviation="2" result="blur" />
           <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
         {/* Drop shadow for chart */}
         <filter id="chart-shadow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="4" stdDeviation="12" floodColor={accentColor} floodOpacity="0.18" />
+          <feDropShadow dx="0" dy="4" stdDeviation="4" floodColor={accentColor} floodOpacity="0.08" />
         </filter>
       </defs>
 
@@ -152,10 +153,10 @@ function PieChartSVG({
         <motion.g
           key={animKey}
           style={{ transformOrigin: `${CX}px ${CY}px` }}
-          initial={{ scale: 0, opacity: 0 }}
+          initial={{ scale: 0.98, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0, opacity: 0 }}
-          transition={{ duration: 0.55, ease: [0.34, 1.56, 0.64, 1] }}
+          exit={{ scale: 0.98, opacity: 0 }}
+          transition={{ duration: 0.18, ease: "easeOut" }}
           filter="url(#chart-shadow)"
         >
           {segments.map(({ cat, startAngle, endAngle, midAngle }) => {
@@ -195,7 +196,7 @@ function PieChartSVG({
           return (
             <motion.g key={cat.id}
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              transition={{ delay: 0.35 + idx * 0.05, duration: 0.25 }}>
+              transition={{ duration: 0.18 }}>
               <polyline
                 points={`${connStart.x},${connStart.y} ${connBend.x},${connBend.y} ${labelPt.x},${labelPt.y}`}
                 fill="none" stroke={cat.color} strokeWidth="1" strokeOpacity="0.55"
@@ -208,7 +209,7 @@ function PieChartSVG({
                 {cat.name.length > 12 ? cat.name.slice(0, 10) + '...' : cat.name}
               </text>
               <text x={labelX} y={labelPt.y + 10} textAnchor={anchor}
-                fill="color-mix(in srgb, var(--ink) 50%, transparent)" fontSize="10" fontFamily="Inter,sans-serif" fontWeight="500">
+                fill="var(--ink-muted)" fontSize="10" fontFamily="Inter,sans-serif" fontWeight="500">
                 {cat.percentage.toFixed(1)} %
               </text>
             </motion.g>
@@ -436,8 +437,8 @@ function CategoryRow({
       </div>
 
       {/* Right side */}
-      <div className="flex flex-col items-end gap-1 flex-shrink-0">
-        <p className="font-fraunces font-bold text-ink text-[13px] tabular-nums">{fmtFull(cat.amount)}</p>
+      <div className="flex flex-col items-end gap-1 min-w-0 max-w-[44%]">
+        <p className="font-inter font-semibold text-ink text-[13px] tabular-nums text-right [overflow-wrap:anywhere]">{fmtFull(cat.amount)}</p>
         <div className="flex items-center gap-1.5 justify-end w-full">
           {/* Trend arrow and text is placed on the left side of the % pill for clean vertical alignment */}
           {displayTrend !== 0 && (
@@ -609,7 +610,7 @@ export function ReportsScreen() {
           transition: "background 0.4s" }} />
 
       {/* ── Period Selector ── */}
-      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 pt-3 pb-2">
         <div className="flex items-center gap-3">
           <motion.button whileTap={{ scale: 0.88 }} onClick={prevPeriod}
             className="w-8 h-8 rounded-xl flex items-center justify-center"
@@ -710,7 +711,7 @@ export function ReportsScreen() {
       </AnimatePresence>
 
       {/* ── PIE CHART ── */}
-      {!isEmpty ? (
+      {isLoading ? <div className="mx-4 py-5 space-y-4" role="status" aria-label="Loading reports"><FinlySkeleton className="h-36 w-36 !rounded-full mx-auto"/><LoadingRows count={3} label="Loading category breakdown"/></div> : !isEmpty ? (
         <AnimatePresence mode="wait">
           <motion.div
             key={drillCat?.id ?? "root"}
@@ -726,7 +727,7 @@ export function ReportsScreen() {
               chartType={chartType}
             />
             {/* Total display below pie chart */}
-            <div className="flex flex-col items-center justify-center -mt-10 mb-6">
+            <div className="flex flex-col items-center justify-center mb-4">
                <p className="text-ink/50 font-bold tracking-wider" style={{fontSize:11}}>{chartType === "expense" ? "TOTAL SPENT" : "TOTAL EARNED"}</p>
                <p className="font-fraunces font-bold text-[32px] tabular-nums mt-1 text-ink">{fmtFull(displayData.reduce((s, d) => s + d.amount, 0))}</p>
                <p className="text-ink/40 mt-1" style={{fontSize:13}}>{displayData.length} categories</p>

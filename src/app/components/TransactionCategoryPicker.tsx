@@ -20,7 +20,7 @@ function Rail({ label, selectedId, itemOrder, headerAction, children }: {
 
   const slide = (direction: number) => {
     const rail = railRef.current;
-    if (rail) rail.scrollBy({left: direction * Math.max(96, rail.clientWidth * .75), behavior: "smooth"});
+    if (rail) rail.scrollBy({left: direction * Math.max(96, rail.clientWidth * .75), behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
   };
 
   return <div className="min-w-0 max-w-full">
@@ -73,7 +73,7 @@ function SubcategoryRail({ category, subId, accent, onSelect, onCreate }: {
       {category.subs.map(s => {
         const selected = subId === s.id;
         return <button key={s.id} type="button" data-selected={selected} aria-pressed={selected} aria-label={s.name} onClick={() => {onSelect(s.id); setAdding(false);}}
-          className="flex items-center gap-1.5 shrink-0 min-h-11 max-w-[220px] px-3 py-1.5 rounded-xl border text-left text-xs font-medium text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-[var(--gold)]" style={choiceStyle(selected,accent)}>
+          className="finly-choice flex items-center gap-1.5 shrink-0 min-h-11 max-w-[220px] px-3 py-1.5 rounded-xl border text-left text-xs font-medium text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-[var(--gold)]" style={choiceStyle(selected,accent)}>
           {s.icon ? <s.icon aria-hidden="true" className="w-4 h-4 shrink-0" style={{color:selected?accent:"var(--ink-muted)"}}/> : <span aria-hidden="true" className="shrink-0">{s.emoji}</span>}
           <span className="leading-snug [overflow-wrap:anywhere]">{s.name}</span>
           {selected && <Check aria-hidden="true" className="w-3.5 h-3.5 shrink-0" style={{color:accent}}/>}
@@ -113,7 +113,7 @@ export function TransactionCategoryPicker({categories,categoryId,subId,pinnedIds
         const selected = categoryId === c.id;
         const pinned = pinnedIds.includes(c.id);
         return <div key={c.id} data-selected={selected} className="relative shrink-0 flex" style={{width:c.name.length>22?124:96}}>
-          <button type="button" aria-label={c.name} aria-pressed={selected} onClick={()=>onCategory(c.id)} className="w-full min-h-[60px] flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 pt-1.5 pb-1 text-xs font-medium text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--gold)]" style={choiceStyle(selected,accent)}>
+          <button type="button" aria-label={c.name} aria-pressed={selected} onClick={()=>onCategory(c.id)} className="finly-choice w-full min-h-[60px] flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 pt-1.5 pb-1 text-xs font-medium text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--gold)]" style={choiceStyle(selected,accent)}>
             {c.icon ? <c.icon aria-hidden="true" className="w-4 h-4" style={{color:selected?accent:"var(--ink-muted)"}}/> : <span aria-hidden="true" className="text-lg leading-none">{c.emoji}</span>}
             <span className="w-full leading-tight text-center [overflow-wrap:anywhere]">{c.name}</span>
           </button>

@@ -1,3 +1,4 @@
+import { LoadingRows } from "../components/FinlySkeleton";
 import {ledgerCashFlow,isLedgerInvestment,matchesLedgerType} from '../services/cashFlow';
 import { paymentMethodLabel } from "../services/paymentMethods";
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from "react";
@@ -170,7 +171,7 @@ function LedgerMetrics({ summary, compact=false }: { summary: ReturnType<typeof 
       {metrics.map(({label,value,color}) => (
         <div key={label} className="min-w-0">
           <p className="text-[10px] leading-tight font-medium text-[var(--ink-muted)] [overflow-wrap:anywhere]">{label}</p>
-          <p className={`mt-1 font-fraunces font-bold tabular-nums leading-tight [overflow-wrap:anywhere] ${compact?"text-[11px] sm:text-xs":"text-xs sm:text-sm"}`}
+          <p className={`mt-1 font-inter font-semibold tabular-nums leading-tight [overflow-wrap:anywhere] ${compact?"text-[11px] sm:text-xs":"text-xs sm:text-sm"}`}
             style={{color}}>{value<0?"−":""}₹{formatINR(value)}</p>
         </div>
       ))}
@@ -202,7 +203,7 @@ function TransactionRow({ transaction, onLongPress }: {
   return (
     <motion.div
       onClick={() => onLongPress(transaction)}
-      className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)] items-center gap-2 py-3 px-1.5 rounded-[14px] transition-colors hover:bg-ink/[0.04] active:bg-ink/[0.06] cursor-pointer"
+      className="finly-ledger-row items-center py-2.5 px-2 rounded-xl transition-colors hover:bg-ink/[0.04] active:bg-ink/[0.06] cursor-pointer"
       style={{ userSelect: "none" }}
     >
       {/* Column 1: Category & Subcategory */}
@@ -214,26 +215,26 @@ function TransactionRow({ transaction, onLongPress }: {
           <span className="truncate">{isInvestment?"Investment":transaction.type==="transfer"?transaction.category==="Uncategorized"?"Transfer":transaction.category:cat?.name || transaction.category}</span>
         </p>
         {sub ? (
-          <p className="text-[10px] text-[var(--ink-faint)] truncate flex items-center gap-1 mt-0.5">
+          <p className="text-[11px] text-[var(--ink-muted)] truncate flex items-center gap-1 mt-0.5">
             <span className="text-xs flex-shrink-0">
               {sub?.icon ? <sub.icon className="w-3 h-3" strokeWidth={1.75} /> : sub.emoji}
             </span>
             <span className="truncate">{sub.name}</span>
           </p>
         ) : (
-          <p className="text-[10px] text-[var(--ink-faint)] truncate mt-0.5">{isInvestment&&direction==="in"?"Contribution":isInvestment&&direction==="out"?"Withdrawal":"—"}</p>
+          <p className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">{isInvestment&&direction==="in"?"Contribution":isInvestment&&direction==="out"?"Withdrawal":"—"}</p>
         )}
       </div>
 
       {/* Column 2: Note/Name & Account */}
       <div className="min-w-0">
         <p className="text-[12px] text-[var(--ink)] font-medium truncate">{transaction.note || transaction.name || "—"}</p>
-        <p className="text-[10px] text-[var(--ink-faint)] truncate mt-0.5">{transaction.account}{transaction.paymentMethod?" · "+transaction.paymentMethod:""}</p>
+        <p className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">{transaction.account}{transaction.paymentMethod?" · "+transaction.paymentMethod:""}</p>
       </div>
 
       {/* Column 3: Amount */}
       <div className="min-w-0 text-right">
-        <p className="text-[12px] font-fraunces font-bold tabular-nums [overflow-wrap:anywhere]" style={{ color: amountColor }}>
+        <p className="text-[13px] font-inter font-semibold tabular-nums [overflow-wrap:anywhere]" style={{ color: amountColor }}>
           {isIncome || (isInvestment&&direction==="out") ? "+" : isExpense || isInvestment ? "−" : ""}₹{formatINR(transaction.amount)}
         </p>
       </div>
@@ -404,7 +405,7 @@ function DeleteModal({ transaction, onConfirm, onClose }: {
             style={{ background: "var(--surface-raised)", color: "var(--ink-muted)" }}>Cancel</motion.button>
           <motion.button whileTap={{ scale: 0.95 }} onClick={onConfirm}
             className="flex-1 py-3 rounded-[14px] font-bold text-sm"
-            style={{ background: "var(--expense)", color: "var(--ink)" }}>Delete</motion.button>
+            style={{ background: "var(--coral)", color: "#241310" }}>Delete</motion.button>
         </div>
       </motion.div>
     </motion.div>
@@ -676,7 +677,7 @@ export function TransactionsScreen() {
 
       {/* ─── Transaction List ───────────────────────────────────────── */}
       <div className="px-4 relative z-10">
-        {filtered.length === 0 && period !== "Calendar" ? (
+        {isLoading && filtered.length === 0 && period !== "Calendar" ? <LoadingRows label="Loading transactions" count={5}/> : filtered.length === 0 && period !== "Calendar" ? (
           <div className="flex flex-col items-center py-20">
             <div className="w-16 h-16 rounded-[14px] flex items-center justify-center mb-4"
               style={{ background: "var(--surface-raised)", border: "1.5px dashed var(--divider)" }}>

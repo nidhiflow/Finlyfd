@@ -32,9 +32,9 @@ export function MonthlyBalancePanel({data,pending,onChange}:{data:MonthlyBalance
     </div>
     <p role="status" className="text-xs text-[var(--ink-muted)] mt-1">{pending?"Saving…":data.enabled?"Included in this month's balance.":"Not included in this month's balance."}</p>
     <button type="button" className="flex items-center justify-between gap-2 w-full mt-2 min-h-10 pt-2 text-xs text-[var(--ink-muted)] border-t border-[var(--divider)]" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
-      <span>{expanded?"Hide details":data.canSetAutomatic?"Account details & automatic carry forward":"Account details"}</span><ChevronDown className={"w-4 h-4 shrink-0 "+(expanded?"rotate-180":"")}/>
+      <span>{expanded?"Hide details":data.canSetAutomatic?"Account details & automatic carry forward":"Account details"}</span><ChevronDown className={"w-4 h-4 shrink-0 transition-transform "+(expanded?"rotate-180":"")}/>
     </button>
-    {expanded&&<div className="space-y-3 mt-2">
+    {expanded&&<div className="finly-reveal space-y-3 mt-2">
       <p className="text-xs text-[var(--ink-muted)]">Only recorded bank and cash balances at the start of this month are included. No new income or transactions are created; your account balances and history never change when you toggle this. Outstanding loans and unpaid interest always continue until settled.</p>
       <dl className="space-y-2">
         {carryForwardAccounts(data).map(a=><div key={a.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs border-t border-[var(--divider)] pt-2">

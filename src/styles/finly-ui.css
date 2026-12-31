@@ -1,0 +1,53 @@
+/* Presentation only: shared visual states, responsive layout and motion. */
+.finly-shell { color: var(--ink); }
+html.dark-mode { color-scheme: dark; }
+html.light-mode { color-scheme: light; }
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/20"],
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/25"],
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/28"],
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/30"],
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/35"],
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/38"],
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/40"],
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/45"],
+.finly-shell :is(p,span,label,small,dt,dd,h2,h3,h4)[class~="text-ink/50"] { color: var(--ink-muted); }
+.finly-shell :is(button, [role="button"], input, select, textarea, summary):focus-visible { outline: 2px solid var(--savings); outline-offset: 2px; }
+.finly-nav-item[aria-current="page"] { background: color-mix(in srgb,var(--gold) 12%,transparent); color: var(--savings); }
+.finly-choice { transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 120ms ease; }
+.finly-choice:active { transform: scale(.97); }
+.finly-choice[aria-pressed="true"], input:checked + .finly-choice { box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--ink) 11%,transparent); }
+.finly-ledger-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.58fr); gap:.25rem .75rem; }
+.finly-ledger-row > :nth-child(2) { grid-column:1; grid-row:2; }
+.finly-ledger-row > :nth-child(3) { grid-column:2; grid-row:1 / span 2; }
+@media (min-width:640px) {
+  .finly-ledger-row { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr); }
+  .finly-ledger-row > :nth-child(2), .finly-ledger-row > :nth-child(3) { grid-column:auto; grid-row:auto; }
+}
+.finly-skeleton { display:block; border-radius: 6px; background: color-mix(in srgb,var(--ink) 12%,var(--surface)); animation: finly-pulse 1.4s ease-in-out infinite; }
+@keyframes finly-pulse { 50% { opacity:.5; } }
+.finly-reveal, .finly-loan[open] > .finly-loan-details { animation:finly-reveal 180ms ease-out; }
+@keyframes finly-reveal { from { opacity:.55; transform:translateY(-3px); } to { opacity:1; transform:translateY(0); } }
+.finly-shell .fixed.inset-0 > [class*="rounded-t-"] {
+  border-top-left-radius: 20px; border-top-right-radius: 20px;
+  box-shadow: 0 -8px 30px rgba(0,0,0,.18);
+  overscroll-behavior-y: contain;
+}
+@media (prefers-reduced-motion: reduce) {
+  .finly-shell *, .finly-shell *::before, .finly-shell *::after, .finly-skeleton {
+    animation-duration:.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:.01ms !important; scroll-behavior:auto !important;
+  }
+  .finly-choice:active { transform:none; }
+}
+/* Selected date and monthly panels retain their native button semantics. */
+.finly-shell .fixed.inset-0 > [class*="rounded-t-"] { max-height: calc(100dvh - env(safe-area-inset-top) - 8px); }
+@supports selector(details::details-content) and (interpolate-size: allow-keywords) {
+  .finly-loan::details-content {
+    interpolate-size: allow-keywords; block-size: 0; overflow: clip;
+    transition: block-size 200ms ease-out, content-visibility 200ms allow-discrete;
+  }
+  .finly-loan[open]::details-content { block-size: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .finly-loan::details-content { transition: none !important; }
+}
