@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { isLegacyDigitalAccount } from "../services/paymentMethods";
 import { MonthlyBalancePanel } from "../components/MonthlyBalancePanel";
+import {LoanRepaymentReview} from "../components/LoanRepaymentReview";
+import {isReviewableLoanExpense,type ReviewExpense} from "../services/loanExpense";
 import { CurrentLoanBalance } from "../components/CurrentLoanBalance";
 import { toast } from "sonner";
 import { BalanceCard } from "../components/BalanceCard";
@@ -180,6 +182,7 @@ export function DashboardScreen() {
   const [accountsList, setAccountsList] = useState<any[]>([]);
   const [loanDetails,setLoanDetails]=useState<TrackedLoan[]|null>(null);
   const [recentTransactions, setRecentTransactions] = useState<any[]>([]);
+  const [periodTransactions,setPeriodTransactions]=useState<ReviewExpense[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [customStart, setCustomStart] = useState<Date | null>(null);
   const [customEnd, setCustomEnd] = useState<Date | null>(null);
@@ -253,6 +256,7 @@ export function DashboardScreen() {
       setAccountsList(accountsData || []);
       setLoanDetails(currentLoans);
       setRecentTransactions((txData || []).slice(0, 3));
+      setPeriodTransactions(txData||[]);
       setRecurringList((recurringData || []).filter((t: any) => t.status === "active" && t.next_due_date).sort((a: any,b: any) => String(a.next_due_date).localeCompare(String(b.next_due_date))).slice(0, 3).map((t: any) => ({
         ...t,
         categoryId: t.category_id,
@@ -470,6 +474,11 @@ export function DashboardScreen() {
             <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Repaid this period</p><p className="text-sm font-semibold text-[var(--expense)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.principal+loanFlow.interest)}</p></div>
           </div>
           {hasLoans&&<CurrentLoanBalance loans={loanDetails} fallbackPrincipal={outstandingPrincipal}/>}
+          {loanDetails&&hasLoans&&<LoanRepaymentReview key={user?.id||"current-user"} userId={user?.id||""}
+            expenses={periodTransactions.filter(tx=>isReviewableLoanExpense(tx,tx.category_id?getCatById(tx.category_id)?.name:undefined))}
+            loans={loanDetails} accountName={id=>accountsList.find(a=>a.id===id)?.name||"Bank account"}
+            onLink={(id,payload)=>loansAPI.linkExpense(id,payload)}
+            onLinked={()=>{toast.success("Loan repayment linked. No extra bank debit.");void loadDashboardData();}}/>}
           <p className="text-[11px] mt-2 text-[var(--ink-muted)]">Received and repaid amounts are already included above.</p>
           {loanNeedsReview&&<button className="mt-2 text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>Loan due or settlement pending · Review</button>}
         </section>}
