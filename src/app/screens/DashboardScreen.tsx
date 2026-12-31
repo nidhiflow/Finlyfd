@@ -1,3 +1,4 @@
+import { carryForwardAmount } from "../services/carryForward";
 import {cashFlowView,dashboardBalance,loanCashFlowFromEntries,isLedgerInvestment,type CashFlowView} from "../services/cashFlow";
 import {useAccess} from "../context/AccessContext";
 import { useState, useEffect, useRef } from "react";
@@ -191,7 +192,7 @@ export function DashboardScreen() {
   );
 
   const carryEnabled=Boolean(activeMonthlyBalance?.enabled);
-  const carryOpening=activeMonthlyBalance?.liquidOpening??(activeMonthlyBalance?.accounts||[]).filter(a=>["savings","salary","current","cash","bank","digital","wallet","upi"].includes(a.type.toLowerCase())).reduce((sum,a)=>sum+a.opening,0);
+  const carryOpening=carryForwardAmount(activeMonthlyBalance);
   const visibleBalance=dashboardBalance(cashSummary,carryEnabled,carryOpening);
   const summaryUnavailable=isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)||(dateMode==="custom"&&(!customStart||!customEnd));
   const trackedLoans=accountsList.filter(a=>a.loan_details);
