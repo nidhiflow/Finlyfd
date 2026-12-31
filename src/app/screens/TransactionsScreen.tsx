@@ -186,8 +186,8 @@ function TransactionRow({ transaction, onLongPress }: {
 
   const isInvestment = isLedgerInvestment(transaction);
   const direction=transaction.original?.investment_direction;
-  const isIncome = transaction.type === "income";
-  const isExpense = transaction.type === "expense";
+  const isIncome = transaction.type === "income"||transaction.original?.loan_event==="disbursement";
+  const isExpense = transaction.type === "expense"||transaction.original?.loan_event==="principal";
   const amountColor = isIncome ? C_INCOME : isInvestment ? C_SAVINGS : isExpense ? C_EXPENSE : "var(--ink-muted)";
 
   const cat = transaction.category_id ? getCatById(transaction.category_id) : null;
@@ -245,7 +245,7 @@ function TransactionRow({ transaction, onLongPress }: {
 function ActionSheet({ transaction, onDelete, onEdit, onClose }: {
   transaction: Transaction; onDelete: () => void; onEdit: () => void; onClose: () => void;
 }) {
-  const typeColor = transaction.type === "income" ? C_INCOME : isLedgerInvestment(transaction) ? C_SAVINGS : transaction.type === "expense" ? C_EXPENSE : "var(--ink-muted)";
+  const typeColor = transaction.type === "income"||transaction.original?.loan_event==="disbursement" ? C_INCOME : isLedgerInvestment(transaction) ? C_SAVINGS : transaction.type === "expense"||transaction.original?.loan_event==="principal" ? C_EXPENSE : "var(--ink-muted)";
   const chipBg = transaction.type === "income" ? "var(--income-chip)" : isLedgerInvestment(transaction) ? "var(--savings-chip)" : transaction.type === "expense" ? "var(--expense-chip)" : "var(--neutral-chip)";
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}

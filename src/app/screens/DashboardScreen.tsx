@@ -1,3 +1,4 @@
+import {cashFlowView,dashboardBalance,loanCashFlowFromEntries,isLedgerInvestment,type CashFlowView} from "../services/cashFlow";
 import {useAccess} from "../context/AccessContext";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -19,7 +20,7 @@ import { SpendingOverview } from "../components/SpendingOverview";
 import { DateRangePicker } from "../components/DateRangePicker";
 import { useCategoryContext } from "../context/CategoryContext";
 
-import { authAPI, statsAPI, transactionsAPI, accountsAPI, loansAPI, budgetsAPI, savingsGoalsAPI, type MonthlyBalance } from "../services/api";
+import { authAPI, statsAPI, transactionsAPI, accountsAPI, budgetsAPI, savingsGoalsAPI, type MonthlyBalance } from "../services/api";
 
 // ─── Zero State Data ────────────────────────────────────────────────────────────
 // Accounts are now strictly fetched from the user's connected DB accounts.
@@ -160,7 +161,8 @@ export function DashboardScreen() {
   const [dismissedAlert, setAlert]  = useState(false);
   
   const [recurringList, setRecurringList] = useState<any[]>([]);
-  const [loanFlow,setLoanFlow]=useState<{proceeds:number;principal:number;interest:number}|null>(null);
+  const [cashSummary,setCashSummary]=useState<CashFlowView>(()=>cashFlowView({income:0,expense:0,savings:0,invested:0,withdrawn:0}));
+  const loanFlow=cashSummary.loans;
   const [stats, setStats] = useState({ income: 0, expense: 0, balance: 0, savings: 0, invested:0,withdrawn:0,legacyAllocated:0 });
   const [monthBalance,setMonthBalance]=useState<MonthlyBalance|null>(null);
   const [balanceSaving,setBalanceSaving]=useState(false);
@@ -188,6 +190,16 @@ export function DashboardScreen() {
     () => localStorage.getItem("finly_getting_started_dismissed_"+authAPI.getCurrentUser()?.id) === "true"
   );
 
+  const carryEnabled=Boolean(activeMonthlyBalance?.enabled);
+  const carryOpening=activeMonthlyBalance?.liquidOpening??(activeMonthlyBalance?.accounts||[]).filter(a=>["savings","salary","current","cash","bank","digital","wallet","upi"].includes(a.type.toLowerCase())).reduce((sum,a)=>sum+a.opening,0);
+  const visibleBalance=dashboardBalance(cashSummary,carryEnabled,carryOpening);
+  const summaryUnavailable=isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)||(dateMode==="custom"&&(!customStart||!customEnd));
+  const trackedLoans=accountsList.filter(a=>a.loan_details);
+  const hasLoans=trackedLoans.length>0;
+  const loanNeedsReview=trackedLoans.some(a=>{const d=a.loan_details;if(d.closedAt)return false;const days=d.dueDate?(Date.parse(d.dueDate)-Date.now())/86400000:Infinity;return Number(a.balance)===0||days<=30;});
+  const outstandingPrincipal=trackedLoans.reduce((sum,a)=>sum+Math.max(0,-Number(a.balance||0)),0);
+  const formatCash=(value:number)=>(value<0?"−":"")+"₹"+Math.abs(value).toLocaleString("en-IN",{maximumFractionDigits:2});
+
   const { getCatById } = useCategoryContext();
   const user = authAPI.getCurrentUser();
 
@@ -206,7 +218,7 @@ export function DashboardScreen() {
 
   const loadDashboardData = async () => {
     const version=++requestVersion.current;
-    setIsLoading(true);setDashboardError(false);setMonthBalance(null);setLoanFlow(null);
+    setIsLoading(true);setDashboardError(false);setMonthBalance(null);
     try {
       const monthStr = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
       const useCustomRange = dateMode === "custom" && customStart && customEnd;
@@ -214,18 +226,17 @@ export function DashboardScreen() {
         ? { startDate: toISODate(customStart!), endDate: toISODate(customEnd!) }
         : { month: monthStr };
 
-      const [summaryData, scoreData, accountsData, txData, recurringData, loanData] = await Promise.all([
+      const [summaryData, scoreData, accountsData, txData, recurringData] = await Promise.all([
         useCustomRange ? statsAPI.getSummary(dateParams) : statsAPI.getMonthlyBalance(monthStr),
         premium?statsAPI.getFinlyScore(dateParams).catch(()=>null):Promise.resolve(null),
         accountsAPI.getAll(),
         transactionsAPI.getAll(dateParams),
-        transactionsAPI.getRecurring(),
-        loansAPI.getCashFlow(dateParams).catch(()=>null)
+        transactionsAPI.getRecurring()
       ]);
 
       if(version!==requestVersion.current||selectionRef.current!==(useCustomRange?"custom":monthStr))return;
       setMonthBalance(useCustomRange?null:summaryData as MonthlyBalance);
-      setLoanFlow(loanData);
+      setCashSummary(cashFlowView(summaryData,loanCashFlowFromEntries((txData||[]).map((t:any)=>({type:t.type,amount:Number(t.amount),original:t})))));
       setStats({
         income: summaryData?.income || 0,
         expense: summaryData?.expense || 0,
@@ -258,7 +269,7 @@ export function DashboardScreen() {
     savingRef.current=true;setBalanceSaving(true);
     try{
       const data=await statsAPI.setMonthlyBalance(requestedMonth,enabled,scope);
-      if(selectionRef.current===requestedMonth){setMonthBalance(data);setStats({income:data.income,expense:data.expense,savings:data.savings,balance:data.balance,invested:data.invested||0,withdrawn:data.withdrawn||0,legacyAllocated:data.legacyAllocated||0});}
+      if(selectionRef.current===requestedMonth){setMonthBalance(data);setCashSummary(cashFlowView(data,cashSummary.loans));setStats({income:data.income,expense:data.expense,savings:data.savings,balance:data.balance,invested:data.invested||0,withdrawn:data.withdrawn||0,legacyAllocated:data.legacyAllocated||0});}
       toast.success(scope==="future"?"Future month preference saved":enabled?"Carry forward enabled for this month":"Carry forward turned off for this month");
     }catch(err:any){toast.error(err?.message||"Could not save carry-forward preference");}
     finally{savingRef.current=false;setBalanceSaving(false);}
@@ -355,38 +366,111 @@ export function DashboardScreen() {
           </div>
         </div>
 
+        {/* ── Date Selector ── */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 p-1 rounded-xl bg-[var(--surface)] border border-[var(--divider)]">
+            {(["month", "custom"] as const).map(mode => (
+              <button key={mode}
+                onClick={() => {
+                  if (mode === "custom") setShowDatePicker(true);
+                  else setDateMode("month");
+                }}
+                className="px-3 py-1.5 rounded-lg capitalize font-semibold transition-colors"
+                style={{
+                  fontSize: 12,
+                  background: dateMode === mode ? "var(--gold)" : "transparent",
+                  color: dateMode === mode ? "#241B0A" : "var(--ink-muted)",
+                }}>
+                {mode}
+              </button>
+            ))}
+          </div>
+
+          {dateMode === "month" ? (
+          <div className="flex items-center gap-2">
+            <button onClick={prevMonth}
+              className="w-8 h-8 rounded-xl flex items-center justify-center"
+              style={{ background: "color-mix(in srgb, var(--ink) 6%, transparent)", border: "1px solid var(--divider)" }}>
+              <ChevronLeft className="w-4 h-4 text-ink/50" />
+            </button>
+            <span className="font-semibold min-w-0 text-center" style={{ fontSize: 13, color: "color-mix(in srgb, var(--ink) 75%, transparent)" }}>
+              {MONTHS[monthIdx]} {year}
+            </span>
+            <button onClick={nextMonth}
+              className="w-8 h-8 rounded-xl flex items-center justify-center"
+              style={{ background: "color-mix(in srgb, var(--ink) 6%, transparent)", border: "1px solid var(--divider)" }}>
+              <ChevronRight className="w-4 h-4 text-ink/50" />
+            </button>
+          </div>
+          ) : (
+          <button onClick={() => setShowDatePicker(true)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-xl font-semibold"
+            style={{ background: "var(--surface)", border: "1px solid var(--gold)", fontSize: 12, color: "var(--gold)" }}>
+            {customStart && customEnd
+              ? `${customStart.getDate()}/${customStart.getMonth()+1} — ${customEnd.getDate()}/${customEnd.getMonth()+1}`
+              : "Pick dates"}
+          </button>
+          )}
+        </div>
+
+        {/* Jump to Today */}
+        {dateMode==="month"&&!isCurrentMonth && (
+          <motion.button
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            onClick={jumpToday}
+            className="w-full py-2.5 rounded-xl flex items-center justify-center gap-2 font-semibold mt-3"
+            style={{
+              background: "var(--surface)",
+              border: "1px solid var(--gold)",
+              fontSize: 13, color: "var(--gold)",
+            }}>
+            <Calendar className="w-4 h-4" />
+            Jump to Today ({MONTHS[new Date().getMonth()]} {new Date().getFullYear()})
+          </motion.button>
+        )}
+
         {/* ── Start Here Hero Card ── */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.1 }}
-          className="rounded-[18px] p-6 relative overflow-hidden"
+          className="rounded-[18px] p-4 sm:p-6 relative overflow-hidden"
           style={{ background: "var(--surface)" }}>
           
           <div className="relative z-10">
-            <div className="inline-flex items-center gap-1.5 text-[12px] text-[var(--ink-muted)] bg-[var(--surface-raised)] px-3 py-1.5 rounded-full mb-[18px]">
-              <ChevronLeft className="w-3 h-3 cursor-pointer" onClick={prevMonth} />
-              <span className="font-medium">{MONTHS[monthIdx]} {year}</span>
-              <ChevronRight className="w-3 h-3 cursor-pointer" onClick={nextMonth} />
-            </div>
-            
-            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">Remaining income (unallocated)</p>
-            <p className="font-fraunces text-[var(--ink)] font-medium text-[42px] mb-5 tracking-[-0.01em]" style={{ fontVariantNumeric: "tabular-nums", lineHeight: "1.1" }}>
-              {isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)?"—":<> <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{stats.balance.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>}
+            <p className="text-sm text-[var(--ink-muted)] mb-1">Balance</p>
+            <p className="font-fraunces text-[var(--ink)] font-medium text-[clamp(28px,8vw,42px)] mb-1 tabular-nums [overflow-wrap:anywhere] leading-tight">
+              {summaryUnavailable?"—":formatCash(visibleBalance)}
             </p>
-
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-              {[["Income",stats.income,"var(--income)"],["Expense",stats.expense,"var(--expense)"],["Savings allocated",stats.savings,"var(--savings)"],["Investments",stats.invested,"var(--savings)"]].map(([label,value,color])=><div key={String(label)}><p className="text-xs text-[var(--ink-muted)] mb-1">{label}</p><p className="font-semibold text-lg tabular-nums" style={{color:String(color)}}>{isLoading||dashboardError?"—":"₹"+Number(value).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}</p></div>)}
+            {carryEnabled&&!summaryUnavailable&&<p className="text-[11px] text-[var(--ink-muted)]">Includes {formatCash(carryOpening)} carried forward</p>}
+            <div className="grid grid-cols-3 gap-2 sm:gap-4 mt-4">
+              {([
+                ["Income",cashSummary.income,"var(--income)"],
+                ["Expense",cashSummary.expense,"var(--expense)"],
+                ["Investment",cashSummary.investment,"var(--savings)"]
+              ] as const).map(([label,value,color])=><div key={label} className="min-w-0"><p className="text-xs text-[var(--ink-muted)] mb-1">{label}</p><p className="font-semibold text-sm sm:text-lg tabular-nums [overflow-wrap:anywhere]" style={{color}}>{summaryUnavailable?"—":formatCash(value)}</p></div>)}
             </div>
-            {!isLoading&&!dashboardError&&<div className="border-t border-[var(--divider)] mt-3 pt-3 space-y-1 text-xs"><p className="flex justify-between"><span>Total deductions</span><strong>₹{(stats.expense+stats.savings+stats.invested).toLocaleString("en-IN",{maximumFractionDigits:2})}</strong></p>{stats.withdrawn>0&&<p className="flex justify-between"><span>Investment withdrawals (+)</span><span>₹{stats.withdrawn.toLocaleString("en-IN")}</span></p>}{activeMonthlyBalance?.enabled&&<p className="flex justify-between text-[var(--ink-muted)]"><span>Bank & cash at month-end</span><span>₹{(activeMonthlyBalance.liquidClosing??activeMonthlyBalance.displayBalance).toLocaleString("en-IN")}</span></p>}</div>}
           </div>
         </motion.div>
 
-        {!isLoading&&!dashboardError&&loanFlow&&(loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-xl p-4 bg-[var(--surface)] space-y-2"><h3 className="font-semibold">Loan cash flow</h3><div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-[var(--ink-muted)]">Loan proceeds</p><p className="font-medium text-[var(--mint)]">₹{loanFlow.proceeds.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Principal repaid</p><p className="font-medium text-[var(--expense)]">₹{loanFlow.principal.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Cash received incl. loans</p><p>₹{(stats.income+loanFlow.proceeds).toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Outflows incl. principal</p><p>₹{(stats.expense+stats.savings+stats.invested+loanFlow.principal).toLocaleString("en-IN")}</p></div></div><p className="text-xs text-[var(--ink-muted)]">Interest of ₹{loanFlow.interest.toLocaleString("en-IN")} is already included in expenses. Borrowing and principal do not change your earnings or Finly Score.</p><button className="text-sm text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>View loan accounts</button></section>}
+        {!summaryUnavailable&&(hasLoans||loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-[18px] p-4 bg-[var(--surface)]">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-[var(--ink)]">Loans</h3>
+            <button className="text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts")}>View loans</button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 mt-3">
+            <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Received</p><p className="text-sm font-semibold text-[var(--income)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.proceeds)}</p></div>
+            <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Repaid</p><p className="text-sm font-semibold text-[var(--expense)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.principal+loanFlow.interest)}</p></div>
+          </div>
+          {hasLoans&&<div className="flex items-baseline justify-between gap-2 mt-3 pt-2 border-t border-[var(--divider)] text-sm"><span className="text-[var(--ink-muted)]">Outstanding principal today</span><strong className="text-[var(--ink)] tabular-nums text-right [overflow-wrap:anywhere]">{formatCash(outstandingPrincipal)}</strong></div>}
+          <p className="text-[11px] mt-2 text-[var(--ink-muted)]">Received and repaid amounts are already included above.</p>
+          {loanNeedsReview&&<button className="mt-2 text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>Loan due or settlement pending · Review</button>}
+        </section>}
         {dateMode==="month"&&activeMonthlyBalance&&!isLoading&&<MonthlyBalancePanel key={activeMonthlyBalance.month} data={activeMonthlyBalance} pending={balanceSaving} onChange={updateCarryForward}/>}
         {dateMode==="month"&&dashboardError&&<button onClick={loadDashboardData} className="rounded-xl p-3 text-sm text-[var(--ink-muted)] bg-[var(--surface)]">Could not load monthly balance. Tap to retry.</button>}
 
-        {!isLoading&&!dashboardError&&accountsList.some((a:any)=>{const d=a.loan_details;if(!d||d.closedAt)return false;const days=d.dueDate?(Date.parse(d.dueDate)-Date.now())/86400000:Infinity;return Number(a.balance)===0||days<=30;})&&<button className="w-full text-left rounded-xl p-4 bg-[var(--surface)] border border-[var(--gold)]/40" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}><span className="font-semibold text-[var(--gold)]">Loan review needed</span><p className="text-sm text-[var(--ink-muted)] mt-1">A loan is due soon, overdue, or awaiting settlement confirmation. Review your loan accounts.</p></button>}
         {/* Actions */}
         <div className="flex gap-3">
           <button onClick={() => navigate("/dashboard/add-transaction")} className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-[14px] text-[14px] font-medium font-inter border-none bg-[var(--gold)] text-[#241B0A]">
@@ -445,71 +529,6 @@ export function DashboardScreen() {
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* ── Date Selector ── */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 p-1 rounded-xl bg-[var(--surface)] border border-[var(--divider)]">
-            {(["month", "custom"] as const).map(mode => (
-              <button key={mode}
-                onClick={() => {
-                  setDateMode(mode);
-                  if (mode === "custom") setShowDatePicker(true);
-                }}
-                className="px-4 py-1.5 rounded-lg capitalize font-semibold transition-colors"
-                style={{
-                  fontSize: 12,
-                  background: dateMode === mode ? "var(--gold)" : "transparent",
-                  color: dateMode === mode ? "#241B0A" : "var(--ink-muted)",
-                }}>
-                {mode}
-              </button>
-            ))}
-          </div>
-
-          {dateMode === "month" ? (
-          <div className="flex items-center gap-2">
-            <button onClick={prevMonth}
-              className="w-8 h-8 rounded-xl flex items-center justify-center"
-              style={{ background: "color-mix(in srgb, var(--ink) 6%, transparent)", border: "1px solid var(--divider)" }}>
-              <ChevronLeft className="w-4 h-4 text-ink/50" />
-            </button>
-            <span className="font-semibold min-w-28 text-center" style={{ fontSize: 13, color: "color-mix(in srgb, var(--ink) 75%, transparent)" }}>
-              {MONTHS[monthIdx]} {year}
-            </span>
-            <button onClick={nextMonth}
-              className="w-8 h-8 rounded-xl flex items-center justify-center"
-              style={{ background: "color-mix(in srgb, var(--ink) 6%, transparent)", border: "1px solid var(--divider)" }}>
-              <ChevronRight className="w-4 h-4 text-ink/50" />
-            </button>
-          </div>
-          ) : (
-          <button onClick={() => setShowDatePicker(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl font-semibold"
-            style={{ background: "var(--surface)", border: "1px solid var(--gold)", fontSize: 12, color: "var(--gold)" }}>
-            {customStart && customEnd
-              ? `${customStart.getDate()}/${customStart.getMonth()+1} — ${customEnd.getDate()}/${customEnd.getMonth()+1}`
-              : "Pick dates"}
-          </button>
-          )}
-        </div>
-
-        {/* Jump to Today */}
-        {!isCurrentMonth && (
-          <motion.button
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            onClick={jumpToday}
-            className="w-full py-2.5 rounded-xl flex items-center justify-center gap-2 font-semibold mt-3"
-            style={{
-              background: "var(--surface)",
-              border: "1px solid var(--gold)",
-              fontSize: 13, color: "var(--gold)",
-            }}>
-            <Calendar className="w-4 h-4" />
-            Jump to Today ({MONTHS[new Date().getMonth()]} {new Date().getFullYear()})
-          </motion.button>
-        )}
 
         {premium&&<><button className="w-full rounded-xl border border-[var(--divider)] py-3 text-sm text-[var(--ink)]" onClick={()=>setShowInsights(v=>!v)}>{showInsights?"Hide insights":"Show Finly Score and insights"}</button>{showInsights&&<div className="space-y-3">
         {/* Stat Row */}
@@ -605,9 +624,12 @@ export function DashboardScreen() {
           ) : (
             recentTransactions.map((tx: any) => {
               const cat = tx.categoryId || tx.category_id ? getCatById(tx.categoryId || tx.category_id) : null;
-              const typeColor = tx.type === "income" ? "var(--income)" : tx.type === "transfer" ? "var(--ink-muted)" : tx.type === "savings" ? "var(--savings)" : "var(--expense)";
-              const TypeIcon = tx.type === "income" ? ArrowDownCircle : tx.type === "transfer" ? RefreshCw : ArrowUpCircle;
-              const isExpense = tx.type === "expense";
+              const isIncome=tx.type==="income"||tx.loan_event==="disbursement";
+              const investment=isLedgerInvestment({type:tx.type,amount:Number(tx.amount),original:tx});
+              const isExpense=tx.type==="expense"||tx.loan_event==="principal"||(investment&&tx.investment_direction==="in");
+              const typeColor=isIncome?"var(--income)":investment?"var(--savings)":isExpense?"var(--expense)":"var(--ink-muted)";
+              const TypeIcon=isIncome?ArrowDownCircle:tx.type==="transfer"&&!isExpense?RefreshCw:ArrowUpCircle;
+              const title=tx.note||(tx.loan_event==="disbursement"?"Loan proceeds":tx.loan_event==="principal"?"Loan principal repayment":tx.loan_event==="interest"?"Loan interest":investment?"Investment":cat?.name||"Transaction");
               return (
                 <div key={tx.id} className="flex items-center gap-3 py-3 border-b border-[var(--divider)] last:border-b-0 cursor-pointer" onClick={() => navigate("/dashboard/transactions")}>
                   <div className="w-9 h-9 rounded-full bg-[var(--surface-raised)] flex items-center justify-center flex-shrink-0">
@@ -620,11 +642,11 @@ export function DashboardScreen() {
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-[13.5px] m-0 text-[var(--ink)] truncate">{tx.note || cat?.name || "Transaction"}</p>
+                    <p className="text-[13.5px] m-0 text-[var(--ink)] truncate">{title}</p>
                     <p className="text-[11.5px] mt-0.5 mb-0 text-[var(--ink-faint)]">{tx.date ? new Date(tx.date).toLocaleDateString("en-IN", {month:"short", day:"numeric"}) : "Unknown"}</p>
                   </div>
                   <span className="text-[13.5px] font-medium tabular-nums" style={{ color: typeColor }}>
-                    {isExpense ? "-" : tx.type === "income" ? "+" : ""}₹{parseFloat(tx.amount).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                    {isIncome||tx.investment_direction==="out"?"+":isExpense?"−":""}{formatCash(Number(tx.amount))}
                   </span>
                 </div>
               );
@@ -815,6 +837,7 @@ export function DashboardScreen() {
             onSelect={(s, e) => {
               setCustomStart(s);
               setCustomEnd(e);
+              setDateMode("custom");
             }}
             onClose={() => setShowDatePicker(false)}
           />

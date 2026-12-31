@@ -27,7 +27,7 @@ test('net investment withdrawals, bank transfers and interest reconcile to the p
     {type:'expense',amount:125.50,original:{loan_event:'interest'}},
     {type:'transfer',amount:25000,original:{loan_event:'principal'}},
   ];
-  assert.deepEqual(ledgerCashFlow(rows),{income:100000,expense:20125.75,investment:50000,balance:29874.25});
+  assert.deepEqual(ledgerCashFlow(rows),{income:100000,expense:45125.75,investment:50000,balance:4874.25});
   assert.equal(isLedgerInvestment(rows[4]),true);
   assert.equal(isLedgerInvestment(rows[5]),false);
   assert.equal(isLedgerInvestment(rows[7]),false);
