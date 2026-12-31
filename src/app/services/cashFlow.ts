@@ -23,11 +23,34 @@ export function periodCashFlow(txs:Entry[]) {
   return {income,expense,savings,invested,withdrawn,directInvested,transferredInvested,totalOutflow,legacyAllocated:money(savings+directInvested),balance:money(income-totalOutflow+withdrawn)};
 }
 
-// The ledger presents savings and investment allocations together. Net withdrawals
-// reduce the investment total, so its four figures always reconcile.
+export type LoanCashFlow={proceeds:number;principal:number;interest:number};
+export type CashFlowView={income:number;expense:number;investment:number;balance:number;loans:LoanCashFlow};
+type SummaryFields={income:number;expense:number;savings:number;invested:number;withdrawn:number;cashFlow?:CashFlowView};
+const money=(n:number)=>Math.round(n*100)/100;
+export const emptyLoanCashFlow:LoanCashFlow={proceeds:0,principal:0,interest:0};
+
+export function loanCashFlowFromEntries(txs:Entry[]):LoanCashFlow {
+  const sum=(event:string,type:string)=>txs.filter(t=>t.type===type&&t.original?.loan_event===event)
+    .reduce((total,t)=>total+Math.round(Math.abs(t.amount)*100),0)/100;
+  return {proceeds:sum('disbursement','transfer'),principal:sum('principal','transfer'),interest:sum('interest','expense')};
+}
+
+// Loan disbursement and principal are cash flows, not earnings or consumption.
+// Interest is already included in expense, so it must never be added again.
+export function cashFlowView(base:SummaryFields,loans:LoanCashFlow=emptyLoanCashFlow):CashFlowView {
+  if(base.cashFlow)return base.cashFlow;
+  const income=money(base.income+loans.proceeds),expense=money(base.expense+loans.principal);
+  const investment=money(base.savings+base.invested-base.withdrawn);
+  return {income,expense,investment,balance:money(income-expense-investment),loans};
+}
+
+export function dashboardBalance(cash:CashFlowView,carry:boolean,liquidOpening:number) {
+  return money(cash.balance+(carry?liquidOpening:0));
+}
+
+// All ledger views use the same loan-inclusive cash projection as the dashboard.
 export function ledgerCashFlow(txs:Entry[]) {
-  const {income,expense,savings,invested,withdrawn,balance}=periodCashFlow(txs);
-  const investment=Math.round((savings+invested-withdrawn)*100)/100;
+  const {income,expense,investment,balance}=cashFlowView(periodCashFlow(txs),loanCashFlowFromEntries(txs));
   return {income,expense,investment,balance};
 }
 
@@ -39,6 +62,7 @@ export function isLedgerInvestment(t:Entry) {
 export function matchesLedgerType(t:Entry,type:'all'|'income'|'expense'|'investment'|'transfer') {
   if(type==='all')return true;
   if(type==='investment')return isLedgerInvestment(t);
-  if(type==='expense')return t.type==='expense'&&!isLedgerInvestment(t);
+  if(type==='income')return t.type==='income'||(t.type==='transfer'&&t.original?.loan_event==='disbursement');
+  if(type==='expense')return (t.type==='expense'&&!isLedgerInvestment(t))||(t.type==='transfer'&&t.original?.loan_event==='principal');
   return t.type===type;
 }

@@ -1,3 +1,4 @@
+import { cashFlowView, type CashFlowView } from "../services/cashFlow";
 import { useState, useEffect, useRef, ComponentType } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -478,7 +479,7 @@ export function ReportsScreen() {
   const [incomeData, setIncomeData] = useState<CatData[]>([]);
   const [compareExpenseData, setCompareExpenseData] = useState<CatData[]>([]);
   const [compareIncomeData, setCompareIncomeData] = useState<CatData[]>([]);
-  const [summaryData, setSummaryData] = useState({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0 });
+  const [summaryData, setSummaryData] = useState({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0, cashFlow:undefined as CashFlowView|undefined });
   const [isLoading, setIsLoading] = useState(true);
   const [customStart, setCustomStart] = useState<Date | null>(null);
   const [customEnd, setCustomEnd] = useState<Date | null>(null);
@@ -492,7 +493,7 @@ export function ReportsScreen() {
     let current = true;
     if (!startDate || !endDate || !prevStart || !prevEnd) {
       setExpenseData([]); setIncomeData([]); setCompareExpenseData([]); setCompareIncomeData([]);
-      setSummaryData({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0 }); setIsLoading(false); return;
+      setSummaryData({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0, cashFlow:undefined }); setIsLoading(false); return;
     }
     setIsLoading(true); setLoadError(false);
     Promise.all([
@@ -523,16 +524,17 @@ export function ReportsScreen() {
       };
       setExpenseData(mapCats(breakdown, "expense")); setIncomeData(mapCats(breakdown, "income"));
       setCompareExpenseData(mapCats(prevBreakdown, "expense")); setCompareIncomeData(mapCats(prevBreakdown, "income"));
-      setSummaryData({ income: Number(summary?.income || 0), expense: Number(summary?.expense || 0), savings:Number(summary?.savings||0),invested:Number(summary?.invested||0),withdrawn:Number(summary?.withdrawn||0),legacyAllocated:Number(summary?.legacyAllocated||0) });
+      setSummaryData({ income: Number(summary?.income || 0), expense: Number(summary?.expense || 0), savings:Number(summary?.savings||0),invested:Number(summary?.invested||0),withdrawn:Number(summary?.withdrawn||0),legacyAllocated:Number(summary?.legacyAllocated||0),cashFlow:summary?.cashFlow });
     }).catch(() => {
       if (!current) return;
       setLoadError(true); setExpenseData([]); setIncomeData([]); setCompareExpenseData([]); setCompareIncomeData([]);
-      setSummaryData({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0 });
+      setSummaryData({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0, cashFlow:undefined });
     }).finally(() => { if (current) setIsLoading(false); });
     return () => { current = false; };
   }, [startDate, endDate, prevStart, prevEnd, categories]);
 
-  const hasTransactions = !isLoading && (expenseData.length > 0 || incomeData.length > 0 || summaryData.invested>0 || summaryData.withdrawn>0 || summaryData.savings>0);
+  const cashSummary=cashFlowView(summaryData);
+  const hasTransactions = !isLoading && (expenseData.length > 0 || incomeData.length > 0 || summaryData.invested>0 || summaryData.withdrawn>0 || summaryData.savings>0 || cashSummary.loans.proceeds>0 || cashSummary.loans.principal>0);
 
   // Current data based on type
   const mainData   = chartType === "expense" ? expenseData : incomeData;
@@ -644,11 +646,11 @@ export function ReportsScreen() {
         </div>
       </div>
 
-      {!isLoading&&!loadError&&<div className="mx-4 mb-3 p-3 rounded-xl bg-[var(--surface)] border border-[var(--divider)]">
-        <div className="flex justify-between gap-2 text-sm"><span>Savings allocated</span><strong className="text-[var(--savings)]">{summaryData.savings<0?"−":""}{fmtFull(summaryData.savings)}</strong></div>
-        <div className="flex justify-between gap-2 text-sm mt-2"><span>Investments</span><strong>{fmtFull(summaryData.invested)}</strong></div>
-        {summaryData.withdrawn>0&&<div className="flex justify-between text-xs mt-2"><span>Withdrawn from investments</span><span>{fmtFull(summaryData.withdrawn)}</span></div>}
-        <div className="flex justify-between text-sm mt-2"><span>Total deductions</span><strong>{fmtFull(summaryData.expense+summaryData.savings+summaryData.invested)}</strong></div><div className="flex justify-between text-sm mt-2"><span>Remaining income</span><strong>{summaryData.income-summaryData.expense-summaryData.savings-summaryData.invested+summaryData.withdrawn<0?"−":""}{fmtFull(summaryData.income-summaryData.expense-summaryData.savings-summaryData.invested+summaryData.withdrawn)}</strong></div>
+      {!isLoading&&!loadError&&<div className="mx-4 mb-3 px-2.5 py-3 rounded-xl bg-[var(--surface)] border border-[var(--divider)]">
+        <div className="grid grid-cols-4 gap-1.5 text-center">
+          {([["Income",cashSummary.income,"var(--income)"],["Expense",cashSummary.expense,"var(--expense)"],["Investment",cashSummary.investment,"var(--savings)"],["Balance",cashSummary.balance,"var(--ink)"]] as const).map(([label,value,color])=><div key={label} className="min-w-0"><p className="text-[10px] text-[var(--ink-muted)]">{label}</p><p className="text-xs font-semibold tabular-nums [overflow-wrap:anywhere]" style={{color}}>{value<0?"−":""}₹{Math.abs(value).toLocaleString("en-IN",{maximumFractionDigits:2})}</p></div>)}
+        </div>
+        {(cashSummary.loans.proceeds>0||cashSummary.loans.principal>0)&&<p className="text-[11px] text-[var(--ink-muted)] mt-2">Totals include loan receipts and repayments. Category charts below show earnings and spending only.</p>}
       </div>}
       {/* ── Income / Expense Toggle Tab Bar ── */}
       {hasTransactions && (
@@ -657,7 +659,7 @@ export function ReportsScreen() {
             onClick={() => { setChartType("income"); setSelectedSeg(null); setDrillCat(null); }}
             className="flex-1 pb-3 text-center relative focus:outline-none cursor-pointer"
           >
-            <span className="block text-ink/50 text-[10px] mb-1 font-bold tracking-wider">INCOME</span>
+            <span className="block text-ink/50 text-[10px] mb-1 font-bold tracking-wider">EARNED INCOME</span>
             <span className={`font-fraunces text-[15px] font-bold tabular-nums transition-colors duration-250 ${chartType === "income" ? "text-[var(--income)]" : "text-ink/60"}`}>
               {fmtFull(totalIncome)}
             </span>
@@ -673,7 +675,7 @@ export function ReportsScreen() {
             onClick={() => { setChartType("expense"); setSelectedSeg(null); setDrillCat(null); }}
             className="flex-1 pb-3 text-center relative focus:outline-none cursor-pointer"
           >
-            <span className="block text-ink/50 text-[10px] mb-1 font-bold tracking-wider">EXPENSES</span>
+            <span className="block text-ink/50 text-[10px] mb-1 font-bold tracking-wider">SPENDING</span>
             <span className={`font-fraunces text-[15px] font-bold tabular-nums transition-colors duration-250 ${chartType === "expense" ? "text-[var(--expense)]" : "text-ink/60"}`}>
               {fmtFull(totalExpense)}
             </span>
