@@ -16,7 +16,7 @@ export function AccountPaymentMethods({type,selected,accent,onChange,disabled=fa
         const active=selected.includes(method);
         return <button key={method} type="button" aria-pressed={active}
           onClick={()=>onChange(toggleAccountPaymentMethod(type,selected,method))}
-          className="min-h-11 flex min-w-0 items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-left text-[var(--ink)] disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-[var(--gold)]"
+          className="finly-choice min-h-11 flex min-w-0 items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-left text-[var(--ink)] disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-[var(--gold)]"
           style={{background:active?accent+"22":"var(--surface-raised)",border:"1px solid "+(active?accent:"var(--divider)")}}>
           <Icon aria-hidden="true" className="w-4 h-4 shrink-0" style={{color:active?accent:"var(--ink-muted)"}}/>
           <span className="flex-1 min-w-0">{PAYMENT_METHODS.find(m=>m.id===method)?.label}</span>

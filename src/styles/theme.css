@@ -145,7 +145,7 @@
     --surface-raised: #212C30;
     --ink: #EDEEE9;
     --ink-muted: #8B9A98;
-    --ink-faint: #5E6B69;
+    --ink-faint: #899895;
     --divider: rgba(255,255,255,0.07);
 
     /* Semantic category colors */
@@ -172,15 +172,15 @@
     --surface-raised: #F1F3F5;
     --ink: #111827;
     --ink-muted: #586273;
-    --ink-faint: #9CA3AF;
+    --ink-faint: #606C78;
     --divider: rgba(0,0,0,0.1);
 
     /* Light mode semantic category overrides if needed, currently same */
-    --income: #10B981;
+    --income: #087552;
     --income-chip: #D1FAE5;
-    --expense: #EF4444;
+    --expense: #B33B2D;
     --expense-chip: #FEE2E2;
-    --savings: #F59E0B;
+    --savings: #805A12;
     --savings-chip: #FEF3C7;
     --neutral-chip: #F1F5F9;
     --neutral-icon: #64748B;

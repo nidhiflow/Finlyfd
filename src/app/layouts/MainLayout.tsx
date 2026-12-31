@@ -76,6 +76,14 @@ function AuthenticatedLayout() {
     if (page) adminAPI.trackPage(page);
   }, [location.pathname]);
 
+  // A short entrance fade without remounting the outlet or changing route state.
+  useEffect(() => {
+    const node=contentRef.current;
+    if (!node || !node.animate || location.pathname.includes("transaction") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const fade=node.animate([{opacity:0.76},{opacity:1}],{duration:160,easing:"ease-out"});
+    return ()=>fade.cancel();
+  }, [location.pathname]);
+
   // Fetch notifications
   useEffect(() => {
     statsAPI.getNotifications()
@@ -108,36 +116,39 @@ function AuthenticatedLayout() {
   const showAddButton = ["/dashboard", "/dashboard/transactions"].includes(location.pathname);
 
   return (
-    <div className={`min-h-[100dvh] bg-[var(--bg-deep)] ${isTransactionEntry?"":"pb-[calc(5rem+env(safe-area-inset-bottom))]"}`}>
+    <div className={`finly-shell min-h-[100dvh] bg-[var(--bg-deep)] ${isTransactionEntry?"":"pb-[calc(5rem+env(safe-area-inset-bottom))]"}`}>
       <AccessProvider><CategoryProvider>
       <div className={location.pathname.endsWith("/admin")?"max-w-6xl mx-auto":"max-w-md md:max-w-2xl mx-auto"}>
         {/* Top Bar */}
         <div className="sticky top-0 z-40 bg-[var(--bg-deep)]/95 backdrop-blur-xl border-b border-[var(--divider)] pt-[env(safe-area-inset-top)]">
-          <div className={`flex items-center justify-between px-4 ${isTransactionEntry?"py-2":"py-3"}`}>
-            <div className="flex items-center gap-3">
+          <div className={`flex items-center justify-between gap-2 px-3 sm:px-4 ${isTransactionEntry?"py-2":"py-3"}`}>
+            <div className="flex items-center min-w-0 gap-2.5">
               {showBackButton && (
                 <button
+                  aria-label="Go back"
                   onClick={() => navigate(-1)}
-                  className="w-9 h-9 rounded-xl bg-[var(--surface-raised)] flex items-center justify-center border border-[var(--divider)] active:scale-95 transition-transform"
+                  className="w-9 h-9 shrink-0 rounded-xl bg-[var(--surface-raised)] flex items-center justify-center border border-[var(--divider)] active:scale-95 transition-transform"
                 >
                   <ArrowLeft className="w-5 h-5 text-[var(--ink)]" />
                 </button>
               )}
-              <h1 className="text-lg font-semibold text-[var(--ink)] font-inter">{getPageTitle()}</h1>
+              <h1 className="text-base sm:text-lg font-semibold text-[var(--ink)] font-inter leading-tight [overflow-wrap:anywhere]">{getPageTitle()}</h1>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               <motion.button
                 whileTap={{ scale: 0.9 }}
+                aria-label="Search transactions"
                 onClick={() => navigate("/dashboard/transactions")}
-                className="w-9 h-9 rounded-xl bg-[var(--surface-raised)] flex items-center justify-center border border-[var(--divider)]"
+                className="w-9 h-9 shrink-0 rounded-xl bg-[var(--surface-raised)] flex items-center justify-center border border-[var(--divider)]"
               >
                 <Search className="w-4 h-4 text-[var(--ink-muted)]" />
               </motion.button>
               <motion.button
                 whileTap={{ scale: 0.9 }}
+                aria-label="Notifications"
                 onClick={() => { setShowNotifications(true); setNotifRead(true); }}
-                className="relative w-9 h-9 rounded-xl bg-[var(--surface-raised)] flex items-center justify-center border border-[var(--divider)]"
+                className="relative w-9 h-9 shrink-0 rounded-xl bg-[var(--surface-raised)] flex items-center justify-center border border-[var(--divider)]"
               >
                 <Bell className="w-4 h-4 text-[var(--ink-muted)]" />
                 {!notifRead && (
@@ -147,10 +158,11 @@ function AuthenticatedLayout() {
               {showAddButton && (
                 <motion.button
                   whileTap={{ scale: 0.9 }}
+                  aria-label="Add transaction"
                   onClick={() => navigate("/dashboard/add-transaction")}
-                  className="w-9 h-9 rounded-xl bg-[var(--gold)] flex items-center justify-center shadow-lg shadow-[var(--gold)]/20"
+                  className="w-9 h-9 shrink-0 rounded-xl border border-[var(--divider)] bg-[var(--surface)] flex items-center justify-center"
                 >
-                  <Plus className="w-4 h-4 text-[#241B0A]" />
+                  <Plus className="w-4 h-4 text-[var(--savings)]" />
                 </motion.button>
               )}
             </div>
@@ -158,7 +170,7 @@ function AuthenticatedLayout() {
         </div>
 
         {/* Content */}
-        <div ref={contentRef}>
+        <div ref={contentRef} className="min-w-0">
           <Outlet />
         </div>
 
@@ -219,11 +231,12 @@ function AuthenticatedLayout() {
         {/* Bottom Navigation */}
         {!isTransactionEntry&&<div className="fixed bottom-0 left-0 right-0 bg-[var(--surface)] border-t border-[var(--divider)] backdrop-blur-xl z-40 pb-[env(safe-area-inset-bottom)]">
           <div className={location.pathname.endsWith("/admin")?"max-w-6xl mx-auto":"max-w-md md:max-w-2xl mx-auto"}>
-            <div className="flex items-center justify-around px-2 py-2 relative">
+            <div className="finly-nav grid grid-cols-5 items-center gap-1 px-2 py-1.5 relative">
               {/* Home */}
               <button
+                aria-current={location.pathname === "/dashboard" ? "page" : undefined}
                 onClick={() => navigate("/dashboard")}
-                className={`flex flex-col items-center gap-1 py-2 px-4 rounded-xl transition-all ${
+                className={`finly-nav-item flex min-w-0 flex-col items-center gap-1 py-2 px-0 rounded-xl transition-colors ${
                   location.pathname === "/dashboard" ? "text-[var(--gold)]" : "text-[var(--ink-muted)]"
                 }`}
               >
@@ -233,8 +246,9 @@ function AuthenticatedLayout() {
 
               {/* Ledger */}
               <button
+                aria-current={location.pathname === "/dashboard/transactions" ? "page" : undefined}
                 onClick={() => navigate("/dashboard/transactions")}
-                className={`flex flex-col items-center gap-1 py-2 px-4 rounded-xl transition-all ${
+                className={`finly-nav-item flex min-w-0 flex-col items-center gap-1 py-2 px-0 rounded-xl transition-colors ${
                   location.pathname === "/dashboard/transactions" ? "text-[var(--gold)]" : "text-[var(--ink-muted)]"
                 }`}
               >
@@ -244,16 +258,18 @@ function AuthenticatedLayout() {
 
               {/* Center FAB */}
               <button
+                aria-label="Add transaction"
                 onClick={() => navigate("/dashboard/add-transaction")}
-                className="w-14 h-14 -mt-6 rounded-2xl bg-[var(--gold)] flex items-center justify-center shadow-lg shadow-[var(--gold)]/30"
+                className="w-12 h-12 mx-auto rounded-2xl bg-[var(--gold)] flex items-center justify-center"
               >
                 <Plus className="w-6 h-6 text-[#241B0A]" />
               </button>
 
               {/* Reports */}
               <button
+                aria-current={location.pathname === "/dashboard/reports" ? "page" : undefined}
                 onClick={() => navigate("/dashboard/reports")}
-                className={`flex flex-col items-center gap-1 py-2 px-4 rounded-xl transition-all ${
+                className={`finly-nav-item flex min-w-0 flex-col items-center gap-1 py-2 px-0 rounded-xl transition-colors ${
                   location.pathname === "/dashboard/reports" ? "text-[var(--gold)]" : "text-[var(--ink-muted)]"
                 }`}
               >
@@ -263,8 +279,9 @@ function AuthenticatedLayout() {
 
               {/* More */}
               <button
+                aria-expanded={showMore}
                 onClick={() => setShowMore(true)}
-                className="flex flex-col items-center gap-1 py-2 px-4 rounded-xl text-[var(--ink-muted)]"
+                className="finly-nav-item flex min-w-0 flex-col items-center gap-1 py-2 px-0 rounded-xl text-[var(--ink-muted)]"
               >
                 <MenuIcon className="w-5 h-5" />
                 <span className="text-[10px] font-medium font-inter">More</span>

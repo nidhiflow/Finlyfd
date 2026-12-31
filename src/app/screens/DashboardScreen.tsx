@@ -1,3 +1,4 @@
+import { FinlySkeleton, LoadingRows } from "../components/FinlySkeleton";
 import { carryForwardAmount } from "../services/carryForward";
 import {cashFlowView,dashboardBalance,loanCashFlowFromEntries,isLedgerInvestment,type CashFlowView} from "../services/cashFlow";
 import {useAccess} from "../context/AccessContext";
@@ -345,21 +346,18 @@ export function DashboardScreen() {
   const isCurrentMonth = monthIdx === currentPeriod.month && year === currentPeriod.year;
 
   return (
-    <div className="relative pb-36"
+    <div className="relative pb-4"
       style={{ background: "var(--bg-deep)", minHeight: "100vh" }}>
 
       {/* Top ambient glow */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-32 pointer-events-none"
+      <div className="hidden"
         style={{ background: "radial-gradient(ellipse at 50% 0%,rgba(212,162,76,0.11) 0%,transparent 70%)" }} />
 
-      <div className="relative z-10 px-4 pt-5 space-y-5">
+      <div className="relative z-10 px-3 sm:px-4 pt-4 space-y-3.5">
 
         {/* ── Greeting ── */}
         <div className="flex items-start justify-between">
           <div>
-            <p className="font-inter text-[12px] uppercase tracking-[0.08em] text-[var(--ink-faint)] mb-1">
-              Finly · personal finance
-            </p>
             <h1 className="font-fraunces text-[var(--ink)] font-medium" style={{ fontSize: 26 }}>
               {getGreeting()}
             </h1>
@@ -444,27 +442,27 @@ export function DashboardScreen() {
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-          className="rounded-[18px] p-4 sm:p-6 relative overflow-hidden"
+          transition={{ duration: 0.22 }}
+          className="rounded-[18px] p-4 sm:p-5 border border-[var(--divider)] relative overflow-hidden"
           style={{ background: "var(--surface)" }}>
           
           <div className="relative z-10">
             <p className="text-sm text-[var(--ink-muted)] mb-1">Balance</p>
             <p className="font-fraunces text-[var(--ink)] font-medium text-[clamp(28px,8vw,42px)] mb-1 tabular-nums [overflow-wrap:anywhere] leading-tight">
-              {summaryUnavailable?"—":formatCash(visibleBalance)}
+              {isLoading?<FinlySkeleton className="h-10 w-40 max-w-full" label="Loading balance"/>:summaryUnavailable?"—":formatCash(visibleBalance)}
             </p>
             {carryEnabled&&!summaryUnavailable&&<p className="text-[11px] text-[var(--ink-muted)]">Includes {formatCash(carryOpening)} carried forward</p>}
-            <div className="grid grid-cols-3 gap-2 sm:gap-4 mt-4">
+            <div className="grid grid-cols-3 gap-2 sm:gap-4 mt-3 pt-3 border-t border-[var(--divider)]">
               {([
                 ["Income",cashSummary.income,"var(--income)"],
                 ["Expense",cashSummary.expense,"var(--expense)"],
                 ["Investment",cashSummary.investment,"var(--savings)"]
-              ] as const).map(([label,value,color])=><div key={label} className="min-w-0"><p className="text-xs text-[var(--ink-muted)] mb-1">{label}</p><p className="font-semibold text-sm sm:text-lg tabular-nums [overflow-wrap:anywhere]" style={{color}}>{summaryUnavailable?"—":formatCash(value)}</p></div>)}
+              ] as const).map(([label,value,color])=><div key={label} className="min-w-0"><p className="text-xs text-[var(--ink-muted)] mb-1">{label}</p><p className="font-semibold text-sm sm:text-lg tabular-nums [overflow-wrap:anywhere]" style={{color}}>{isLoading?<FinlySkeleton className="h-4 w-16 max-w-full"/>:summaryUnavailable?"—":formatCash(value)}</p></div>)}
             </div>
           </div>
         </motion.div>
 
-        {!summaryUnavailable&&(hasLoans||loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-[18px] p-4 bg-[var(--surface)]">
+        {!summaryUnavailable&&(hasLoans||loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-[18px] p-3.5 border border-[var(--divider)] bg-[var(--surface)]">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-[var(--ink)]">Loans</h3>
             <button className="text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts")}>View loans</button>
@@ -487,10 +485,10 @@ export function DashboardScreen() {
 
         {/* Actions */}
         <div className="flex gap-3">
-          <button onClick={() => navigate("/dashboard/add-transaction")} className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-[14px] text-[14px] font-medium font-inter border-none bg-[var(--gold)] text-[#241B0A]">
+          <button onClick={() => navigate("/dashboard/add-transaction")} className="flex-1 min-w-0 flex items-center justify-center gap-2 min-h-11 rounded-xl text-sm font-medium font-inter border border-[var(--divider)] bg-[var(--surface)] text-[var(--savings)]">
             + Add transaction
           </button>
-          <button onClick={() => navigate("/dashboard/accounts")} className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-[14px] text-[14px] font-medium font-inter border-none bg-[var(--surface)] text-[var(--ink)]">
+          <button onClick={() => navigate("/dashboard/accounts")} className="flex-1 min-w-0 flex items-center justify-center gap-2 min-h-11 rounded-xl text-sm font-medium font-inter border border-[var(--divider)] bg-[var(--surface)] text-[var(--ink)]">
             Accounts
           </button>
         </div>
@@ -626,7 +624,7 @@ export function DashboardScreen() {
           </div>
           
           <div className="bg-[var(--surface)] rounded-[18px] px-4 py-1">
-          {recentTransactions.length === 0 ? (
+          {isLoading && recentTransactions.length === 0 ? <LoadingRows label="Loading recent transactions" count={3}/> : recentTransactions.length === 0 ? (
             <div className="py-4">
               <EmptyState
                 icon={Receipt}

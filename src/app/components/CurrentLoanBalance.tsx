@@ -38,7 +38,7 @@ export function CurrentLoanBalance({loans,fallbackPrincipal,entries=[]}: {
       <strong className="text-[var(--ink)] text-right tabular-nums [overflow-wrap:anywhere]">{principal===undefined?"—":money(principal)}</strong>
     </div>
     {loans===null&&<p className="text-xs text-[var(--ink-muted)]">Individual loan details unavailable. Open View loans to retry.</p>}
-    {rows.map(({loan:l,activity})=><details key={l.id} className="group rounded-xl border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)]">
+    {rows.map(({loan:l,activity})=><details key={l.id} className="finly-loan group rounded-xl border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)]">
       <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer p-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gold)]">
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
@@ -53,7 +53,7 @@ export function CurrentLoanBalance({loans,fallbackPrincipal,entries=[]}: {
           <Amount label="Remaining principal" value={l.outstanding}/>
         </dl>
       </summary>
-      <div className="px-3 pb-3 pt-2.5 border-t border-[var(--divider)] space-y-3">
+      <div className="finly-loan-details px-3 pb-3 pt-2.5 border-t border-[var(--divider)] space-y-3">
         <p className="text-xs font-medium" style={{color:l.status==="closed"?"var(--income)":l.status==="overdue"?"var(--expense)":"var(--gold)"}}>{statusLabels[l.status]}</p>
         <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5">
           <Amount label="Received this period" value={activity.proceeds} color="var(--income)"/>

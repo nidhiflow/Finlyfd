@@ -344,29 +344,18 @@ function SuccessOverlay({ txType, onDone }: { txType: TxType; onDone: () => void
   const color = txType === "income" ? "var(--income)" : txType === "transfer" ? "var(--gold)" : "var(--expense)";
   useEffect(() => { const t = setTimeout(onDone, 1800); return () => clearTimeout(t); }, []);
   return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center"
-      style={{ background: "rgba(16,23,26,0.94)", backdropFilter: "blur(20px)" }}>
-      <motion.div
-        initial={{ scale: 0 }} animate={{ scale: 1 }}
-        transition={{ type: "spring", stiffness: 260, damping: 18, delay: 0.1 }}>
-        <div className="w-24 h-24 rounded-[18px] flex items-center justify-center mb-6"
-          style={{ background: `linear-gradient(135deg,${color}30,${color}18)`, border: `2px solid ${color}50`, boxShadow: `0 0 40px ${color}40` }}>
-          <Icon className="w-11 h-11" strokeWidth={1.75} style={{ color }} />
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center px-5"
+      style={{ background: "rgba(0,0,0,0.38)", backdropFilter: "blur(3px)" }}>
+      <motion.div role="status" initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0 }}
+        transition={{ duration:0.18, ease:"easeOut" }}
+        className="w-full max-w-[280px] rounded-2xl p-5 text-center bg-[var(--surface)] border border-[var(--divider)] shadow-xl">
+        <div className="mx-auto w-12 h-12 rounded-xl flex items-center justify-center mb-3"
+          style={{ background: `color-mix(in srgb,${color} 14%,transparent)`, color }}>
+          <Icon className="w-6 h-6" strokeWidth={1.8}/>
         </div>
+        <p className="text-base font-semibold text-[var(--ink)]">Transaction saved</p>
       </motion.div>
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
-        <p className="font-bold text-center" style={{ fontSize: 22, color: "var(--ink)" }}>Transaction Saved!</p>
-        <p className="text-center mt-1" style={{ fontSize: 14, color: "var(--ink-faint)" }}>Successfully recorded</p>
-      </motion.div>
-      <motion.div
-        className="absolute bottom-0 left-0 h-1 rounded-full"
-        style={{ background: `linear-gradient(90deg,${color},transparent)` }}
-        initial={{ width: "0%" }}
-        animate={{ width: "100%" }}
-        transition={{ duration: 1.8, ease: "linear" }}
-      />
     </motion.div>
   );
 }
@@ -607,6 +596,7 @@ export function AddTransactionScreen() {
   // Hex literals (not CSS vars) here because this screen relies on the `${typeAccent}NN` hex-alpha
   // suffix trick throughout for translucent fills/borders, which only works with raw hex.
   const typeAccent = txType === "income" ? "#6FBE9B" : txType === "transfer" ? "#D4A24C" : "#E2725B";
+  const typeText = txType === "income" ? "var(--income)" : txType === "transfer" ? "var(--savings)" : "var(--expense)";
   const typeBg = typeAccent;
 
   const renderHighlightedNote = (text: string, query: string) => {
@@ -888,7 +878,7 @@ export function AddTransactionScreen() {
   return (
     <div className="relative flex flex-col justify-between" style={{ background: "var(--bg-deep)", paddingBottom: "calc(68px + env(safe-area-inset-bottom))" }}>
       {/* Top glow */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-24 pointer-events-none"
+      <div className="hidden"
         style={{ background: `radial-gradient(ellipse at 50% 0%,${typeAccent}14 0%,transparent 70%)`, transition: "background 0.4s" }} />
 
       <div className="relative z-10 flex-1 flex flex-col pt-1.5 pb-1">
@@ -908,12 +898,13 @@ export function AddTransactionScreen() {
                 key={t.id}
                 onClick={() => switchType(t.id)}
                 whileTap={{ scale: 0.97 }}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] transition-colors"
+                aria-pressed={isActive}
+                className="flex-1 min-w-0 flex items-center justify-center gap-1 py-2 rounded-[10px] transition-colors"
                 style={{
                   fontSize: 13.5,
                   fontWeight: 500,
                   background: isActive ? `${typeAccent}33` : "transparent",
-                  color: isActive ? typeAccent : "var(--ink-muted)",
+                  color: isActive ? typeText : "var(--ink-muted)",
                 }}>
                 <t.icon className="w-[14px] h-[14px]" strokeWidth={1.75} />
                 {t.label}
@@ -924,7 +915,7 @@ export function AddTransactionScreen() {
 
         {/* ── Amount Card ── */}
         <div className="mx-3 mb-1.5 bg-[var(--surface)] rounded-[16px] px-3 py-2 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-28 h-28 rounded-full pointer-events-none"
+          <div className="hidden"
             style={{ background: `radial-gradient(circle,${typeAccent}15 0%,transparent 70%)` }} />
           <div className="flex justify-between items-center relative z-10">
             <p className="text-[10px] tracking-[0.07em] uppercase text-[var(--ink-muted)] m-0">
@@ -932,7 +923,7 @@ export function AddTransactionScreen() {
             </p>
 
           </div>
-          <div className="flex items-center gap-1.5 font-fraunces font-medium text-[28px] relative z-10" style={{ color: typeAccent }}>
+          <div className="flex items-center gap-1.5 font-fraunces font-medium text-[28px] relative z-10" style={{ color: txType==="income"?"var(--income)":txType==="transfer"?"var(--savings)":"var(--expense)" }}>
             <span className="text-[22px] text-[var(--ink-faint)]">₹</span>
             <input
               type="text" inputMode="decimal" aria-label="Amount"
@@ -942,15 +933,15 @@ export function AddTransactionScreen() {
               }}
               placeholder="0"
               className="flex-1 min-w-0 min-h-11 bg-transparent font-fraunces font-medium focus:outline-none placeholder:text-[var(--ink-faint)] tabular-nums"
-              style={{ color: typeAccent, width: "100%", letterSpacing: "-1px" }}
+              style={{ color: typeText, width: "100%", letterSpacing: "-1px" }}
             />
             <motion.button whileTap={{ scale: 0.9 }} onClick={() => setShowCalc(true)}
               className="flex items-center gap-1 text-[11px] font-medium px-2.5 min-h-11 shrink-0 rounded-[16px]"
               style={{
-                 color: typeAccent,
+                 color: typeText,
                  background: `${typeAccent}25`
               }}>
-              <Calculator className="w-[13px] h-[13px]" style={{ color: typeAccent }} />
+              <Calculator className="w-[13px] h-[13px]" style={{ color: typeText }} />
               Calc
             </motion.button>
           </div>
@@ -1054,7 +1045,7 @@ export function AddTransactionScreen() {
               </div>
               <div className="flex-1 overflow-hidden">
                  <p className="m-0 text-[11.5px] font-medium text-[var(--ink)] truncate">{selectedAcc.name}</p>
-                 <span className="text-[11.5px] font-semibold tabular-nums" style={{ color: typeAccent }}>{selectedAcc.balance<0?"-":""}₹{Math.abs(selectedAcc.balance).toLocaleString("en-IN")}</span>
+                 <span className="text-[11.5px] font-semibold tabular-nums" style={{ color: txType==="income"?"var(--income)":txType==="transfer"?"var(--savings)":"var(--expense)" }}>{selectedAcc.balance<0?"-":""}₹{Math.abs(selectedAcc.balance).toLocaleString("en-IN")}</span>
               </div>
            </motion.button>
 
@@ -1084,9 +1075,9 @@ export function AddTransactionScreen() {
                   <label key={method || "none"} className="relative cursor-pointer">
                     <input type="radio" name="transaction-payment-method" value={method} checked={chosen}
                       onChange={() => setPaymentMethod(method)} className="peer sr-only" />
-                    <span className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] leading-tight font-semibold text-center border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)] hover:border-[var(--income)] peer-checked:border-[var(--income)] peer-checked:bg-[var(--income-chip)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--income)] peer-disabled:opacity-50">
-                      <MethodIcon aria-hidden="true" className="h-3.5 w-3.5" style={{color:chosen?"var(--income)":"var(--ink-muted)"}} />
-                      <span>{PAYMENT_METHODS.find(p => p.id === method)?.label}</span>
+                    <span className="finly-choice flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] leading-tight font-semibold text-center border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)] hover:border-[var(--income)] peer-checked:border-[var(--income)] peer-checked:bg-[var(--income-chip)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--income)] peer-disabled:opacity-50">
+                      <span className="flex items-center gap-1"><MethodIcon aria-hidden="true" className="h-3.5 w-3.5" style={{color:chosen?"var(--income)":"var(--ink-muted)"}} />{chosen&&<Check aria-hidden="true" className="w-3 h-3 text-[var(--income)]"/>}</span>
+                      <span className="[overflow-wrap:anywhere]">{PAYMENT_METHODS.find(p => p.id === method)?.label}</span>
 
                     </span>
                   </label>
