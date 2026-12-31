@@ -25,7 +25,11 @@ test('transaction entry keeps compact single-selection payment buttons and a fix
   assert.match(form,/grid grid-cols-4 gap-1\.5/);
   assert.match(form,/min-h-\[44px\]/);
   assert.match(form,/type="radio" name="transaction-payment-method"/);
-  assert.match(form,/fixed bottom-0 left-0 right-0 z-40/);
+  const saveBar=readFileSync(new URL("../src/app/components/TransactionSaveBar.tsx",import.meta.url),"utf8");
+  assert.match(form,/<TransactionSaveBar/);
+  assert.match(saveBar,/fixed bottom-0 left-0 right-0 z-40/);
+  assert.match(saveBar,/createPortal/);
+  assert.match(saveBar,/visualViewport/);
   assert.match(form,/paddingBottom: "calc\(68px \+ env\(safe-area-inset-bottom\)\)"/);
   assert.match(form,/<TransactionCategoryPicker/);
   assert.doesNotMatch(form,/showCategoryPicker|showSubSheet/);

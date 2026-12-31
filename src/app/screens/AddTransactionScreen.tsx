@@ -9,6 +9,7 @@ import { PaymentMethod, PAYMENT_METHODS, isPaymentMethod, isLegacyDigitalAccount
 import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
 import { QuickCategorySheet } from "../components/QuickCategorySheet";
+import { TransactionSaveBar } from "../components/TransactionSaveBar";
 import { TransactionCategoryPicker } from "../components/TransactionCategoryPicker";
 import { toast } from "sonner";
 import {
@@ -982,12 +983,12 @@ export function AddTransactionScreen() {
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-24 pointer-events-none"
         style={{ background: `radial-gradient(ellipse at 50% 0%,${typeAccent}14 0%,transparent 70%)`, transition: "background 0.4s" }} />
 
-      <div className="relative z-10 flex-1 flex flex-col pt-2 pb-2">
+      <div className="relative z-10 flex-1 flex flex-col pt-1.5 pb-1">
 
         {draft&&<div className="mx-4 mb-3 p-3 rounded-xl bg-[var(--surface)] text-ink space-y-2"><p>Local draft · Not synced</p><div className="flex gap-2"><button className="min-h-11 flex-1 rounded-xl bg-[var(--gold)] text-black" onClick={resumeDraft}>Resume</button><button className="min-h-11 flex-1 border border-[var(--divider)] rounded-xl" onClick={()=>{localStorage.removeItem(draftKey);setDraft(null);setRequestId(crypto.randomUUID());}}>Discard</button></div></div>}
         {!online&&<p className="mx-4 mb-3 text-sm text-[var(--gold)]">Offline · Save a draft and submit when online.</p>}
         {/* ── Type Toggle ── */}
-        <div className="flex gap-1 mx-3 mb-2 bg-[var(--surface)] rounded-[12px] p-1">
+        <div className="flex gap-1 mx-3 mb-1.5 bg-[var(--surface)] rounded-[12px] p-1">
           {[
             { id: "expense" as TxType, label: "Expense", icon: ArrowUpCircle },
             { id: "income" as TxType, label: "Income", icon: ArrowDownCircle },
@@ -1014,24 +1015,16 @@ export function AddTransactionScreen() {
         </div>
 
         {/* ── Amount Card ── */}
-        <div className="mx-3 mb-2 bg-[var(--surface)] rounded-[16px] p-3 relative overflow-hidden">
+        <div className="mx-3 mb-1.5 bg-[var(--surface)] rounded-[16px] px-3 py-2 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-28 h-28 rounded-full pointer-events-none"
             style={{ background: `radial-gradient(circle,${typeAccent}15 0%,transparent 70%)` }} />
-          <div className="flex justify-between items-center mb-2 relative z-10">
+          <div className="flex justify-between items-center relative z-10">
             <p className="text-[10px] tracking-[0.07em] uppercase text-[var(--ink-muted)] m-0">
               {txType === "income" ? "INCOME AMOUNT" : txType === "transfer" ? "TRANSFER AMOUNT" : "EXPENSE AMOUNT"}
             </p>
-            <motion.button whileTap={{ scale: 0.9 }} onClick={() => setShowCalc(true)}
-              className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-[16px]"
-              style={{
-                 color: typeAccent,
-                 background: `${typeAccent}25`
-              }}>
-              <Calculator className="w-[13px] h-[13px]" style={{ color: typeAccent }} />
-              Calc
-            </motion.button>
+
           </div>
-          <div className="flex items-baseline gap-1.5 font-fraunces font-medium text-[30px] relative z-10" style={{ color: typeAccent }}>
+          <div className="flex items-center gap-1.5 font-fraunces font-medium text-[28px] relative z-10" style={{ color: typeAccent }}>
             <span className="text-[22px] text-[var(--ink-faint)]">₹</span>
             <input
               type="text" inputMode="decimal" aria-label="Amount"
@@ -1040,9 +1033,18 @@ export function AddTransactionScreen() {
                 if ((v.match(/\./g) || []).length <= 1) setAmount(v);
               }}
               placeholder="0"
-              className="flex-1 bg-transparent font-fraunces font-medium focus:outline-none placeholder:text-[var(--ink-faint)] tabular-nums"
+              className="flex-1 min-w-0 min-h-11 bg-transparent font-fraunces font-medium focus:outline-none placeholder:text-[var(--ink-faint)] tabular-nums"
               style={{ color: typeAccent, width: "100%", letterSpacing: "-1px" }}
             />
+            <motion.button whileTap={{ scale: 0.9 }} onClick={() => setShowCalc(true)}
+              className="flex items-center gap-1 text-[11px] font-medium px-2.5 min-h-11 shrink-0 rounded-[16px]"
+              style={{
+                 color: typeAccent,
+                 background: `${typeAccent}25`
+              }}>
+              <Calculator className="w-[13px] h-[13px]" style={{ color: typeAccent }} />
+              Calc
+            </motion.button>
           </div>
           {errors.amount && (
             <p className="text-rose-400 mt-1" style={{ fontSize: 11 }}>{errors.amount}</p>
@@ -1096,7 +1098,7 @@ export function AddTransactionScreen() {
            </AnimatePresence>
         </div>}
 
-        {txType !== "transfer" && <div className="mx-3 mb-2 min-w-0">
+        {txType !== "transfer" && <div className="mx-3 mb-1.5 min-w-0">
           <TransactionCategoryPicker key={txType} categories={cats} categoryId={catId} subId={subId}
             pinnedIds={pinnedIds} accent={typeAccent}
             onCategory={next=>{const selection=categorySelection(catId,subId,next);setCatId(selection.categoryId);setSubId(selection.subId);setErrors(e=>({...e,cat:undefined!,sub:undefined!}));}}
@@ -1108,7 +1110,7 @@ export function AddTransactionScreen() {
         </div>}
 
         {/* ── Grid: Account & Date ── */}
-        <div className="grid grid-cols-2 gap-2 mx-3 mb-2">
+        <div className="grid grid-cols-2 gap-1.5 mx-3 mb-1.5">
            {/* Account */}
            <motion.button whileTap={{ scale: 0.98 }} onClick={() => setShowAccSheet(true)}
               className="rounded-[14px] p-2 flex items-center gap-2 text-left"
@@ -1143,7 +1145,7 @@ export function AddTransactionScreen() {
 
         {errors.account && <p className="text-rose-400 mt-0.5 mb-2 px-5" style={{ fontSize: 11 }}>{errors.account}</p>}
 
-        <div className="mx-3 mb-2 rounded-[14px] p-2 bg-[var(--surface)]">
+        <div className="mx-3 mb-1.5 rounded-[14px] p-1.5 bg-[var(--surface)]">
           <fieldset disabled={!selectedAcc.id}>
             <legend className="block text-xs text-[var(--ink-muted)] mb-1">Payment method (optional)</legend>
             <div className="grid grid-cols-4 gap-1.5">
@@ -1215,7 +1217,7 @@ export function AddTransactionScreen() {
         {/* ── Spacer to push actions to bottom ── */}
         
 
-        <div className="flex gap-2 mx-3 mb-2"><button className="flex-1 min-h-10 rounded-xl border border-[var(--divider)] text-ink text-xs" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options · note, receipt, recurring"}</button>{!id&&(txType==="income"||txType==="expense")&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:txType==="income"?"create":"repay"}})}>{txType==="income"?"Loan proceeds":"Loan repayment"}</button>}</div>
+        <div className="flex gap-2 mx-3 mb-2"><button className="flex-1 min-h-10 rounded-xl border border-[var(--divider)] text-ink text-xs" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options"}</button>{!id&&(txType==="income"||txType==="expense")&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:txType==="income"?"create":"repay"}})}>{txType==="income"?"Loan proceeds":"Loan repayment"}</button>}</div>
         {/* ── Compact Action Row (Attachments, Recurring, AI) ── */}
         {(advanced||recurring)&&<div className="flex gap-2.5 mx-4 mb-4 mt-2">
            {/* Scan AI (Primary secondary action) */}
@@ -1307,18 +1309,9 @@ export function AddTransactionScreen() {
           )}
         </AnimatePresence>
 
-        {/* ── Save Button ── */}
-        <div className="fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-deep)] border-t border-[var(--divider)]"><div className="max-w-md md:max-w-2xl mx-auto px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-           <motion.button
-              whileTap={{ scale: 0.97 }}
-              onClick={handleSave}
-              disabled={saving || saved}
-              className="w-full rounded-[14px] min-h-12 py-2 flex items-center justify-center gap-2 text-[15px] font-semibold"
-              style={{ background: typeAccent, color: "#241310" }}>
-              <Check className="w-[15px] h-[15px]" style={{ stroke: "#241310" }} strokeWidth={2.5} />
-              {saving ? "Saving…" : !online&&!id?"Save offline draft":"Save transaction"}
-           </motion.button>
-        </div></div>
+        {/* Save is pinned to the visible viewport, independent of form height. */}
+        <TransactionSaveBar visible={!(showCalc||showRepeatSheet||showNewCatSheet||showAccSheet||showToAcc||showDate||showRecurEndDate||showCamera||showPremiumModal||addAccount||saved)}
+          accent={typeAccent} disabled={saving||saved} label={saving?"Saving…":!online&&!id?"Save offline draft":"Save transaction"} onSave={handleSave}/>
 
       </div>
 

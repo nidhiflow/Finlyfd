@@ -15,13 +15,14 @@ import {
 } from "lucide-react";
 import { isLegacyDigitalAccount } from "../services/paymentMethods";
 import { MonthlyBalancePanel } from "../components/MonthlyBalancePanel";
+import { CurrentLoanBalance } from "../components/CurrentLoanBalance";
 import { toast } from "sonner";
 import { BalanceCard } from "../components/BalanceCard";
 import { SpendingOverview } from "../components/SpendingOverview";
 import { DateRangePicker } from "../components/DateRangePicker";
 import { useCategoryContext } from "../context/CategoryContext";
 
-import { authAPI, statsAPI, transactionsAPI, accountsAPI, budgetsAPI, savingsGoalsAPI, type MonthlyBalance } from "../services/api";
+import { authAPI, statsAPI, transactionsAPI, accountsAPI, budgetsAPI, savingsGoalsAPI, loansAPI, type TrackedLoan, type MonthlyBalance } from "../services/api";
 
 // ─── Zero State Data ────────────────────────────────────────────────────────────
 // Accounts are now strictly fetched from the user's connected DB accounts.
@@ -177,6 +178,7 @@ export function DashboardScreen() {
   const [finlyScore, setFinlyScore] = useState(0);
   const [finlyLabel, setFinlyLabel] = useState('');
   const [accountsList, setAccountsList] = useState<any[]>([]);
+  const [loanDetails,setLoanDetails]=useState<TrackedLoan[]|null>(null);
   const [recentTransactions, setRecentTransactions] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [customStart, setCustomStart] = useState<Date | null>(null);
@@ -195,9 +197,9 @@ export function DashboardScreen() {
   const carryOpening=carryForwardAmount(activeMonthlyBalance);
   const visibleBalance=dashboardBalance(cashSummary,carryEnabled,carryOpening);
   const summaryUnavailable=isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)||(dateMode==="custom"&&(!customStart||!customEnd));
-  const trackedLoans=accountsList.filter(a=>a.loan_details);
-  const hasLoans=trackedLoans.length>0;
-  const loanNeedsReview=trackedLoans.some(a=>{const d=a.loan_details;if(d.closedAt)return false;const days=d.dueDate?(Date.parse(d.dueDate)-Date.now())/86400000:Infinity;return Number(a.balance)===0||days<=30;});
+  const trackedLoans=accountsList.filter(a=>a.loan_details&&!a.loan_details.closedAt);
+  const hasLoans=loanDetails===null?trackedLoans.length>0:loanDetails.some(l=>l.status!=="closed");
+  const loanNeedsReview=loanDetails!==null?loanDetails.some(l=>["due_soon","overdue","settlement_due"].includes(l.status)):trackedLoans.some(a=>{const d=a.loan_details;if(d.closedAt)return false;const days=d.dueDate?(Date.parse(d.dueDate)-Date.now())/86400000:Infinity;return Number(a.balance)===0||days<=30;});
   const outstandingPrincipal=trackedLoans.reduce((sum,a)=>sum+Math.max(0,-Number(a.balance||0)),0);
   const formatCash=(value:number)=>(value<0?"−":"")+"₹"+Math.abs(value).toLocaleString("en-IN",{maximumFractionDigits:2});
 
@@ -227,12 +229,13 @@ export function DashboardScreen() {
         ? { startDate: toISODate(customStart!), endDate: toISODate(customEnd!) }
         : { month: monthStr };
 
-      const [summaryData, scoreData, accountsData, txData, recurringData] = await Promise.all([
+      const [summaryData, scoreData, accountsData, txData, recurringData, currentLoans] = await Promise.all([
         useCustomRange ? statsAPI.getSummary(dateParams) : statsAPI.getMonthlyBalance(monthStr),
         premium?statsAPI.getFinlyScore(dateParams).catch(()=>null):Promise.resolve(null),
         accountsAPI.getAll(),
         transactionsAPI.getAll(dateParams),
-        transactionsAPI.getRecurring()
+        transactionsAPI.getRecurring(),
+        loansAPI.getAll().catch(()=>null)
       ]);
 
       if(version!==requestVersion.current||selectionRef.current!==(useCustomRange?"custom":monthStr))return;
@@ -248,6 +251,7 @@ export function DashboardScreen() {
       setFinlyScore(scoreData?.score || 0);
       setFinlyLabel(scoreData?.label || '');
       setAccountsList(accountsData || []);
+      setLoanDetails(currentLoans);
       setRecentTransactions((txData || []).slice(0, 3));
       setRecurringList((recurringData || []).filter((t: any) => t.status === "active" && t.next_due_date).sort((a: any,b: any) => String(a.next_due_date).localeCompare(String(b.next_due_date))).slice(0, 3).map((t: any) => ({
         ...t,
@@ -462,10 +466,10 @@ export function DashboardScreen() {
             <button className="text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts")}>View loans</button>
           </div>
           <div className="grid grid-cols-2 gap-3 mt-3">
-            <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Received</p><p className="text-sm font-semibold text-[var(--income)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.proceeds)}</p></div>
-            <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Repaid</p><p className="text-sm font-semibold text-[var(--expense)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.principal+loanFlow.interest)}</p></div>
+            <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Received this period</p><p className="text-sm font-semibold text-[var(--income)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.proceeds)}</p></div>
+            <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Repaid this period</p><p className="text-sm font-semibold text-[var(--expense)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.principal+loanFlow.interest)}</p></div>
           </div>
-          {hasLoans&&<div className="flex items-baseline justify-between gap-2 mt-3 pt-2 border-t border-[var(--divider)] text-sm"><span className="text-[var(--ink-muted)]">Outstanding principal today</span><strong className="text-[var(--ink)] tabular-nums text-right [overflow-wrap:anywhere]">{formatCash(outstandingPrincipal)}</strong></div>}
+          {hasLoans&&<CurrentLoanBalance loans={loanDetails} fallbackPrincipal={outstandingPrincipal}/>}
           <p className="text-[11px] mt-2 text-[var(--ink-muted)]">Received and repaid amounts are already included above.</p>
           {loanNeedsReview&&<button className="mt-2 text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>Loan due or settlement pending · Review</button>}
         </section>}

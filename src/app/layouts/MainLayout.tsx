@@ -113,7 +113,7 @@ function AuthenticatedLayout() {
       <div className={location.pathname.endsWith("/admin")?"max-w-6xl mx-auto":"max-w-md md:max-w-2xl mx-auto"}>
         {/* Top Bar */}
         <div className="sticky top-0 z-40 bg-[var(--bg-deep)]/95 backdrop-blur-xl border-b border-[var(--divider)] pt-[env(safe-area-inset-top)]">
-          <div className="flex items-center justify-between px-4 py-3">
+          <div className={`flex items-center justify-between px-4 ${isTransactionEntry?"py-2":"py-3"}`}>
             <div className="flex items-center gap-3">
               {showBackButton && (
                 <button
