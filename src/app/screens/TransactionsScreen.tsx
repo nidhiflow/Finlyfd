@@ -1,12 +1,12 @@
-import {periodCashFlow,allocationKind} from '../services/cashFlow';
+import {ledgerCashFlow,isLedgerInvestment,matchesLedgerType} from '../services/cashFlow';
 import { paymentMethodLabel } from "../services/paymentMethods";
-import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from "react";
+import { useState, useEffect, useCallback, useMemo, type ReactNode } from "react";
 import { transactionsAPI, settingsAPI } from "../services/api";
 import { localDateKey, parseLocalDateKey } from "../utils/reportPeriods";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
-  Trash2, Plus, FileText, ChevronLeft, ChevronRight, ChevronDown,
+  Trash2, FileText, ChevronLeft, ChevronRight, ChevronDown,
   ShoppingBag, Edit3, Search, SlidersHorizontal, Inbox, Check,
   type LucideIcon,
 } from "lucide-react";
@@ -37,7 +37,7 @@ interface Transaction {
 type PeriodTab = "Daily" | "Calendar" | "Monthly" | "Total" | "Note";
 
 // ─── Filters ────────────────────────────────────────────────────────────────────
-type TxTypeFilter = "all" | Transaction["type"];
+type TxTypeFilter = "all" | "income" | "expense" | "investment" | "transfer";
 
 interface TxFilters {
   type: TxTypeFilter;
@@ -52,12 +52,12 @@ const TYPE_FILTER_OPTIONS: { id: TxTypeFilter; label: string; color: string }[] 
   { id: "all", label: "All", color: "var(--gold)" },
   { id: "expense", label: "Expense", color: "var(--expense)" },
   { id: "income", label: "Income", color: "var(--income)" },
-  { id: "savings", label: "Savings", color: "var(--savings)" },
+  { id: "investment", label: "Investment", color: "var(--savings)" },
   { id: "transfer", label: "Transfer", color: "var(--ink-muted)" },
 ];
 
 function categoryKey(tx: Transaction) {
-  return tx.category_id || tx.category;
+  return isLedgerInvestment(tx) ? "investment-allocations" : tx.category_id || tx.category;
 }
 
 function countActiveFilters(f: TxFilters) {
@@ -65,7 +65,7 @@ function countActiveFilters(f: TxFilters) {
 }
 
 function matchesFilters(tx: Transaction, f: TxFilters) {
-  if(f.type==="savings" ? allocationKind(tx)!=="savings" : f.type!=="all"&&tx.type!==f.type) return false;
+  if (!matchesLedgerType(tx,f.type)) return false;
   if (f.account !== "all" && !tx.accountNames.includes(f.account)) return false;
   if (f.category !== "all" && categoryKey(tx) !== f.category) return false;
   if (f.recurringOnly && !tx.recurring) return false;
@@ -78,7 +78,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const MONTHS_FULL = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
 function formatINR(n: number) {
-  return Math.round(Math.abs(n)).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  return Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 }
 
 function parseDateStr(d: string) {
@@ -103,16 +103,13 @@ function getWeekNumber(d: Date) {
 
 // ─── Summary helper ─────────────────────────────────────────────────────────────
 function calcSummary(txs: Transaction[]) {
-  return periodCashFlow(txs);
+  return ledgerCashFlow(txs);
 }
-
-// ─── Mock Data ──────────────────────────────────────────────────────────────────
-const MOCK_TXS: Transaction[] = [];
 
 // ─── Grouping Functions ─────────────────────────────────────────────────────────
 interface DateGroup {
   dateKey: string; dayNum: string; dayName: string; monthYear: string;
-  income: number; expense: number; savings: number; invested:number; balance: number;
+  income: number; expense: number; investment: number; balance: number;
   transactions: Transaction[];
 }
 
@@ -131,7 +128,7 @@ function groupByDate(txs: Transaction[]): DateGroup[] {
 
 interface MonthGroup {
   key: string; monthLabel: string; year: number; monthIdx: number;
-  income: number; expense: number; savings: number; invested:number; balance: number;
+  income: number; expense: number; investment: number; balance: number;
   transactions: Transaction[];
 }
 
@@ -158,26 +155,25 @@ const C_INCOME = "var(--income)";
 const C_EXPENSE = "var(--expense)";
 const C_SAVINGS = "var(--savings)";
 const C_BALANCE = "var(--ink)";
-const C_ACCENT = "var(--gold)";
 
-// ─── Summary Card (reused for all period headers) ───────────────────────────────
-function SummaryCard({ income, expense, savings, balance }: { income: number; expense: number; savings: number; balance: number }) {
-  const netTotal = balance;
+// Shared four-column layout for every ledger period and expanded calendar day.
+// Date/month titles sit above the metrics so they never compete for horizontal space.
+function LedgerMetrics({ summary, compact=false }: { summary: ReturnType<typeof ledgerCashFlow>; compact?: boolean }) {
+  const metrics = [
+    { label: "Income", value: summary.income, color: C_INCOME },
+    { label: "Expense", value: summary.expense, color: C_EXPENSE },
+    { label: "Investment", value: summary.investment, color: C_SAVINGS },
+    { label: "Balance", value: summary.balance, color: C_BALANCE },
+  ];
   return (
-    <div className="bg-[var(--surface)] rounded-[14px] p-2.5 border border-[var(--divider)]">
-      <div className="grid grid-cols-4 gap-2">
-        {[
-          { l: "Income", v: income, c: C_INCOME, p: "+" },
-          { l: "Expense", v: expense, c: C_EXPENSE, p: "-" },
-          { l: "Savings", v: savings, c: C_SAVINGS, p: savings < 0 ? "-" : "" },
-          { l: "Unallocated", v: netTotal, c: C_BALANCE, p: netTotal >= 0 ? "+" : "-" },
-        ].map(s => (
-          <div key={s.l} className="text-center">
-            <p className="text-[9px] text-[var(--ink-faint)]">{s.l}</p>
-            <p className="text-[11px] font-fraunces font-semibold tabular-nums" style={{ color: s.c }}>{s.p}₹{formatINR(s.v)}</p>
-          </div>
-        ))}
-      </div>
+    <div className="grid grid-cols-4 gap-1.5 sm:gap-3 w-full text-center" aria-label="Ledger summary">
+      {metrics.map(({label,value,color}) => (
+        <div key={label} className="min-w-0">
+          <p className="text-[10px] leading-tight font-medium text-[var(--ink-muted)] [overflow-wrap:anywhere]">{label}</p>
+          <p className={`mt-1 font-fraunces font-bold tabular-nums leading-tight [overflow-wrap:anywhere] ${compact?"text-[11px] sm:text-xs":"text-xs sm:text-sm"}`}
+            style={{color}}>{value<0?"−":""}₹{formatINR(value)}</p>
+        </div>
+      ))}
     </div>
   );
 }
@@ -188,12 +184,11 @@ function TransactionRow({ transaction, onLongPress }: {
 }) {
   const { categories, getCatById, getSubById } = useCategoryContext();
 
-  const isSavings = allocationKind(transaction)!==null;
+  const isInvestment = isLedgerInvestment(transaction);
+  const direction=transaction.original?.investment_direction;
   const isIncome = transaction.type === "income";
   const isExpense = transaction.type === "expense";
-  const amountColor = isIncome ? C_INCOME : isSavings ? C_SAVINGS : isExpense ? C_EXPENSE : "var(--ink-muted)";
-  const colorBg = isIncome ? "var(--income-chip)" : isSavings ? "var(--savings-chip)" : "var(--expense-chip)";
-  const colorIcon = isIncome ? C_INCOME : isSavings ? C_SAVINGS : C_EXPENSE;
+  const amountColor = isIncome ? C_INCOME : isInvestment ? C_SAVINGS : isExpense ? C_EXPENSE : "var(--ink-muted)";
 
   const cat = transaction.category_id ? getCatById(transaction.category_id) : null;
   const sub = transaction.subcategory_id
@@ -207,16 +202,16 @@ function TransactionRow({ transaction, onLongPress }: {
   return (
     <motion.div
       onClick={() => onLongPress(transaction)}
-      className="flex items-center gap-3 py-3 px-2 rounded-[14px] transition-colors hover:bg-ink/[0.04] active:bg-ink/[0.06] cursor-pointer"
+      className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)] items-center gap-2 py-3 px-1.5 rounded-[14px] transition-colors hover:bg-ink/[0.04] active:bg-ink/[0.06] cursor-pointer"
       style={{ userSelect: "none" }}
     >
       {/* Column 1: Category & Subcategory */}
-      <div className="w-[130px] flex-shrink-0 min-w-0 pr-2">
+      <div className="min-w-0">
         <p className="text-[12px] font-semibold text-[var(--ink)] truncate flex items-center gap-1">
           <span className="text-sm flex-shrink-0">
             {cat?.icon ? <cat.icon className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--neutral-icon)" }} /> : cat?.emoji || <ShoppingBag className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--neutral-icon)" }} />}
           </span>
-          <span className="truncate">{transaction.type==="transfer"?transaction.category==="Uncategorized"?"Transfer":transaction.category:cat?.name || transaction.category}</span>
+          <span className="truncate">{isInvestment?"Investment":transaction.type==="transfer"?transaction.category==="Uncategorized"?"Transfer":transaction.category:cat?.name || transaction.category}</span>
         </p>
         {sub ? (
           <p className="text-[10px] text-[var(--ink-faint)] truncate flex items-center gap-1 mt-0.5">
@@ -226,20 +221,20 @@ function TransactionRow({ transaction, onLongPress }: {
             <span className="truncate">{sub.name}</span>
           </p>
         ) : (
-          <p className="text-[10px] text-[var(--ink-faint)] truncate mt-0.5">—</p>
+          <p className="text-[10px] text-[var(--ink-faint)] truncate mt-0.5">{isInvestment&&direction==="in"?"Contribution":isInvestment&&direction==="out"?"Withdrawal":"—"}</p>
         )}
       </div>
 
       {/* Column 2: Note/Name & Account */}
-      <div className="flex-1 min-w-0 pr-2">
+      <div className="min-w-0">
         <p className="text-[12px] text-[var(--ink)] font-medium truncate">{transaction.note || transaction.name || "—"}</p>
         <p className="text-[10px] text-[var(--ink-faint)] truncate mt-0.5">{transaction.account}{transaction.paymentMethod?" · "+transaction.paymentMethod:""}</p>
       </div>
 
       {/* Column 3: Amount */}
-      <div className="w-[95px] flex-shrink-0 text-right">
-        <p className="text-[12px] font-fraunces font-bold tabular-nums" style={{ color: amountColor }}>
-          {isIncome ? "+" : isExpense || isSavings ? "-" : ""}₹ {formatINR(transaction.amount)}
+      <div className="min-w-0 text-right">
+        <p className="text-[12px] font-fraunces font-bold tabular-nums [overflow-wrap:anywhere]" style={{ color: amountColor }}>
+          {isIncome || (isInvestment&&direction==="out") ? "+" : isExpense || isInvestment ? "−" : ""}₹{formatINR(transaction.amount)}
         </p>
       </div>
     </motion.div>
@@ -250,8 +245,8 @@ function TransactionRow({ transaction, onLongPress }: {
 function ActionSheet({ transaction, onDelete, onEdit, onClose }: {
   transaction: Transaction; onDelete: () => void; onEdit: () => void; onClose: () => void;
 }) {
-  const typeColor = transaction.type === "income" ? C_INCOME : allocationKind(transaction) ? C_SAVINGS : transaction.type === "expense" ? C_EXPENSE : "var(--ink-muted)";
-  const chipBg = transaction.type === "income" ? "var(--income-chip)" : allocationKind(transaction) ? "var(--savings-chip)" : transaction.type === "expense" ? "var(--expense-chip)" : "var(--neutral-chip)";
+  const typeColor = transaction.type === "income" ? C_INCOME : isLedgerInvestment(transaction) ? C_SAVINGS : transaction.type === "expense" ? C_EXPENSE : "var(--ink-muted)";
+  const chipBg = transaction.type === "income" ? "var(--income-chip)" : isLedgerInvestment(transaction) ? "var(--savings-chip)" : transaction.type === "expense" ? "var(--expense-chip)" : "var(--neutral-chip)";
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 flex items-end" style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)" }} onClick={onClose}>
@@ -504,7 +499,7 @@ export function TransactionsScreen() {
     const map = new Map<string, string>();
     transactions.forEach(t => {
       const key = categoryKey(t);
-      if (!map.has(key)) map.set(key, (t.category_id ? getCatById(t.category_id)?.name : undefined) || t.category);
+      if (!map.has(key)) map.set(key, key==="investment-allocations"?"Investment":(t.category_id ? getCatById(t.category_id)?.name : undefined) || t.category);
     });
     return Array.from(map, ([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label));
   }, [transactions, getCatById]);
@@ -673,36 +668,9 @@ export function TransactionsScreen() {
       </div>
 
       {/* ─── Summary Strip ──────────────────────────────────────────── */}
-      <div className="px-5 py-3">
-        <div className="rounded-[18px] p-4" style={{ background: "var(--surface)", border: "1px solid var(--divider)" }}>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="min-w-0">
-              <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Income</p>
-              <p className="font-fraunces text-[11px] font-bold tabular-nums truncate" style={{ color: C_INCOME }}>
-                ₹{formatINR(summary.income)}
-              </p>
-            </div>
-            <div className="min-w-0">
-              <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Expense</p>
-              <p className="font-fraunces text-[11px] font-bold tabular-nums truncate" style={{ color: C_EXPENSE }}>
-                ₹{formatINR(summary.expense)}
-              </p>
-            </div>
-            <div className="min-w-0">
-              <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Savings</p>
-              <p className="font-fraunces text-[11px] font-bold tabular-nums truncate" style={{ color: C_SAVINGS }}>
-                {summary.savings<0?"−":""}₹{formatINR(summary.savings)}
-              </p>
-            </div>
-            <div className="min-w-0"><p className="text-[9px] uppercase text-[var(--ink-faint)]">Invested</p><p className="font-fraunces text-xs font-bold text-[var(--savings)]">₹{formatINR(summary.invested)}</p></div>
-            <div className="min-w-0"><p className="text-[9px] uppercase text-[var(--ink-faint)]">Deductions</p><p className="font-fraunces text-xs font-bold">₹{formatINR(summary.totalOutflow)}</p></div>
-            <div className="min-w-0">
-              <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Unallocated</p>
-              <p className="font-fraunces text-[11px] font-bold tabular-nums truncate" style={{ color: C_BALANCE }}>
-                {summary.balance<0?"−":""}₹{formatINR(summary.balance)}
-              </p>
-            </div>
-          </div>
+      <div className="px-4 py-3">
+        <div className="rounded-[18px] px-2.5 py-3 sm:px-4" style={{ background: "var(--surface)", border: "1px solid var(--divider)" }}>
+          <LedgerMetrics summary={summary}/>
         </div>
       </div>
 
@@ -738,30 +706,22 @@ export function TransactionsScreen() {
             return (
               <div key={group.dateKey} className="border-b border-[var(--divider)] pb-1">
                 <motion.button
-                  className="w-full pt-4 pb-2 cursor-pointer active:bg-ink/[0.02] rounded-[14px] transition-colors flex items-center justify-between text-left"
+                  className="w-full pt-3 pb-3 cursor-pointer active:bg-ink/[0.02] rounded-[14px] transition-colors text-left space-y-2"
                   onClick={() => toggleGroup(group.dateKey)}
+                  aria-expanded={isOpen}
                   whileTap={{ scale: 0.99 }}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl font-bold" style={{ color: "var(--ink)" }}>{group.dayNum}</span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase leading-none" style={{ color: "var(--ink-muted)", background: "var(--surface-raised)" }}>{group.dayName}</span>
-                    <span className="text-[11px]" style={{ color: "var(--ink-faint)" }}>{group.monthYear}</span>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <div className="font-fraunces flex items-center gap-2.5 text-[11px] font-bold tabular-nums">
-                      {group.income > 0 && <span style={{ color: C_INCOME }}>₹{formatINR(group.income)}</span>}
-                      {group.expense > 0 && <span style={{ color: C_EXPENSE }}>₹{formatINR(group.expense)}</span>}
-                      {group.savings > 0 && <span style={{ color: C_SAVINGS }}>₹{formatINR(group.savings)}</span>}{group.invested>0&&<span style={{color:C_SAVINGS}}>Invested ₹{formatINR(group.invested)}</span>}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xl font-bold text-[var(--ink)]">{group.dayNum}</span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase leading-none text-[var(--ink-muted)] bg-[var(--surface-raised)]">{group.dayName}</span>
+                      <span className="text-[11px] text-[var(--ink-faint)]">{group.monthYear}</span>
                     </div>
-                    <motion.div
-                      animate={{ rotate: isOpen ? 180 : 0 }}
-                      transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-                      className="flex items-center"
-                    >
-                      <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--ink-faint)" }} />
+                    <motion.div animate={{rotate:isOpen?180:0}} className="shrink-0">
+                      <ChevronDown className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.75}/>
                     </motion.div>
                   </div>
+                  <LedgerMetrics summary={group} compact/>
                 </motion.button>
                 <AnimatePresence initial={false}>
                   {isOpen && (
@@ -772,7 +732,7 @@ export function TransactionsScreen() {
                       transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
                       className="overflow-hidden"
                     >
-                      <div className="border-l border-[var(--divider)] ml-4 pl-2">
+                      <div className="border-l border-[var(--divider)] ml-1 pl-1.5">
                         {group.transactions.map(tx => (
                           <TransactionRow key={tx.id} transaction={tx} onLongPress={setActionTx} />
                         ))}
@@ -808,7 +768,7 @@ export function TransactionsScreen() {
                 {dayStats.map((stat) => {
                   const hasIncome = stat.income > 0;
                   const hasExpense = stat.expense > 0;
-                  const hasSavings = stat.savings > 0;
+                  const hasInvestment = stat.transactions.some(isLedgerInvestment);
                   const isSelected = selectedDay !== null && Math.min(selectedDay, daysInMonth) === stat.day;
 
                   return (
@@ -828,7 +788,7 @@ export function TransactionsScreen() {
                         {hasExpense && (
                           <div className="w-1 h-1 rounded-full" style={{ background: isSelected ? "#241B0A" : "var(--expense)" }} />
                         )}
-                        {hasSavings && (
+                        {hasInvestment && (
                           <div className="w-1 h-1 rounded-full" style={{ background: isSelected ? "#241B0A" : "var(--savings)" }} />
                         )}
                       </div>
@@ -851,7 +811,8 @@ export function TransactionsScreen() {
                     <p className="text-xs" style={{ color: "var(--ink-faint)" }}>No transactions on this day</p>
                   </div>
                 ) : (
-                  <div className="space-y-1.5 border-l border-ink/[0.05] ml-2 pl-2">
+                  <div className="space-y-2">
+                    <div className="rounded-xl bg-[var(--surface)] p-2"><LedgerMetrics summary={selectedDayData} compact/></div>
                     {selectedDayData.transactions.map(tx => (
                       <TransactionRow key={tx.id} transaction={tx} onLongPress={setActionTx} />
                     ))}
@@ -869,28 +830,19 @@ export function TransactionsScreen() {
               return (
                 <div key={group.key} className="mb-3 border-b border-[var(--divider)] pb-2">
                   <motion.button
-                    className="w-full flex items-center justify-between rounded-[14px] px-4 py-3.5 cursor-pointer active:bg-ink/[0.06] transition-colors"
+                    className="w-full rounded-[14px] px-2.5 py-3 cursor-pointer active:bg-ink/[0.06] transition-colors space-y-2"
                     style={{ background: "var(--surface)", border: "1px solid var(--divider)" }}
                     onClick={() => toggleGroup(aKey)}
+                    aria-expanded={isOpen}
                     whileTap={{ scale: 0.99 }}
                   >
-                    <p className="text-sm font-semibold" style={{ color: "var(--ink-muted)" }}>{group.monthLabel} {group.year}</p>
-                    <div className="flex items-center gap-2">
-                      <div className="font-fraunces flex gap-2.5 text-[11px] tabular-nums font-bold">
-                        {group.income > 0 && <span style={{ color: C_INCOME }}>₹{formatINR(group.income)}</span>}
-                        {group.expense > 0 && <span style={{ color: C_EXPENSE }}>₹{formatINR(group.expense)}</span>}
-                        {group.savings > 0 && <span style={{ color: C_SAVINGS }}>₹{formatINR(group.savings)}</span>}{group.invested>0&&<span style={{color:C_SAVINGS}}>Invested ₹{formatINR(group.invested)}</span>}
-                        <span className="font-semibold" style={{ color: C_BALANCE }}>
-                          {group.balance<0?"−":""}₹{formatINR(group.balance)}
-                        </span>
-                      </div>
-                      <motion.div
-                        animate={{ rotate: isOpen ? 180 : 0 }}
-                        transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-                      >
-                        <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--ink-faint)" }} />
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-[var(--ink)]">{group.monthLabel} {group.year}</p>
+                      <motion.div animate={{rotate:isOpen?180:0}} className="shrink-0">
+                        <ChevronDown className="w-3.5 h-3.5 text-[var(--ink-muted)]" strokeWidth={1.75}/>
                       </motion.div>
                     </div>
+                    <LedgerMetrics summary={group} compact/>
                   </motion.button>
                   <AnimatePresence initial={false}>
                     {isOpen && (
@@ -901,7 +853,7 @@ export function TransactionsScreen() {
                         transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
                         className="overflow-hidden"
                       >
-                        <div className="border-l border-[var(--divider)] ml-4 pl-2 mt-1">
+                        <div className="border-l border-[var(--divider)] ml-1 pl-1.5 mt-1">
                           {group.transactions.map(tx => (
                             <TransactionRow key={tx.id} transaction={tx} onLongPress={setActionTx} />
                           ))}
@@ -915,17 +867,6 @@ export function TransactionsScreen() {
           </div>
         )}
       </div>
-
-      {/* ─── Floating Add Button ────────────────────────────────────── */}
-      <motion.button whileTap={{ scale: 0.9 }}
-        onClick={() => navigate("/dashboard/add-transaction")}
-        className="fixed bottom-24 right-5 w-14 h-14 rounded-full flex items-center justify-center z-40"
-        style={{
-          background: "var(--gold)",
-          boxShadow: "0 6px 24px rgba(212,162,76,0.45)",
-        }}>
-        <Plus className="w-6 h-6" strokeWidth={1.75} style={{ color: "#241B0A" }} />
-      </motion.button>
 
       {/* ─── Modals ─────────────────────────────────────────────────── */}
       <AnimatePresence>

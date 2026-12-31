@@ -22,3 +22,23 @@ export function periodCashFlow(txs:Entry[]) {
   const invested=money(directInvested+transferredInvested),totalOutflow=money(expense+savings+invested);
   return {income,expense,savings,invested,withdrawn,directInvested,transferredInvested,totalOutflow,legacyAllocated:money(savings+directInvested),balance:money(income-totalOutflow+withdrawn)};
 }
+
+// The ledger presents savings and investment allocations together. Net withdrawals
+// reduce the investment total, so its four figures always reconcile.
+export function ledgerCashFlow(txs:Entry[]) {
+  const {income,expense,savings,invested,withdrawn,balance}=periodCashFlow(txs);
+  const investment=Math.round((savings+invested-withdrawn)*100)/100;
+  return {income,expense,investment,balance};
+}
+
+export function isLedgerInvestment(t:Entry) {
+  return allocationKind(t)!==null||
+    (t.type==='transfer'&&!t.original?.loan_event&&['in','out'].includes(t.original?.investment_direction));
+}
+
+export function matchesLedgerType(t:Entry,type:'all'|'income'|'expense'|'investment'|'transfer') {
+  if(type==='all')return true;
+  if(type==='investment')return isLedgerInvestment(t);
+  if(type==='expense')return t.type==='expense'&&!isLedgerInvestment(t);
+  return t.type===type;
+}
