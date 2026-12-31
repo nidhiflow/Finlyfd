@@ -532,7 +532,7 @@ export function ReportsScreen() {
     return () => { current = false; };
   }, [startDate, endDate, prevStart, prevEnd, categories]);
 
-  const hasTransactions = !isLoading && (expenseData.length > 0 || incomeData.length > 0 || summaryData.invested>0 || summaryData.withdrawn>0 || summaryData.legacyAllocated>0);
+  const hasTransactions = !isLoading && (expenseData.length > 0 || incomeData.length > 0 || summaryData.invested>0 || summaryData.withdrawn>0 || summaryData.savings>0);
 
   // Current data based on type
   const mainData   = chartType === "expense" ? expenseData : incomeData;
@@ -645,10 +645,10 @@ export function ReportsScreen() {
       </div>
 
       {!isLoading&&!loadError&&<div className="mx-4 mb-3 p-3 rounded-xl bg-[var(--surface)] border border-[var(--divider)]">
-        <div className="flex justify-between gap-2 text-sm"><span>Savings (income − expenses)</span><strong className="text-[var(--savings)]">{summaryData.savings<0?"−":""}{fmtFull(summaryData.savings)}</strong></div>
-        <div className="flex justify-between gap-2 text-sm mt-2"><span>Invested via transfers</span><strong>{fmtFull(summaryData.invested)}</strong></div>
+        <div className="flex justify-between gap-2 text-sm"><span>Savings allocated</span><strong className="text-[var(--savings)]">{summaryData.savings<0?"−":""}{fmtFull(summaryData.savings)}</strong></div>
+        <div className="flex justify-between gap-2 text-sm mt-2"><span>Investments</span><strong>{fmtFull(summaryData.invested)}</strong></div>
         {summaryData.withdrawn>0&&<div className="flex justify-between text-xs mt-2"><span>Withdrawn from investments</span><span>{fmtFull(summaryData.withdrawn)}</span></div>}
-        {summaryData.legacyAllocated>0&&<div className="flex justify-between text-xs mt-2"><span>Historical allocations</span><span>{fmtFull(summaryData.legacyAllocated)}</span></div>}
+        <div className="flex justify-between text-sm mt-2"><span>Total deductions</span><strong>{fmtFull(summaryData.expense+summaryData.savings+summaryData.invested)}</strong></div><div className="flex justify-between text-sm mt-2"><span>Remaining income</span><strong>{summaryData.income-summaryData.expense-summaryData.savings-summaryData.invested+summaryData.withdrawn<0?"−":""}{fmtFull(summaryData.income-summaryData.expense-summaryData.savings-summaryData.invested+summaryData.withdrawn)}</strong></div>
       </div>}
       {/* ── Income / Expense Toggle Tab Bar ── */}
       {hasTransactions && (

@@ -103,11 +103,12 @@ function AuthenticatedLayout() {
     return "Finly";
   };
 
+  const isTransactionEntry=location.pathname==="/dashboard/add-transaction"||location.pathname.startsWith("/dashboard/edit-transaction");
   const showBackButton = location.pathname !== "/dashboard";
   const showAddButton = ["/dashboard", "/dashboard/transactions"].includes(location.pathname);
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--bg-deep)] pb-[calc(5rem+env(safe-area-inset-bottom))]">
+    <div className={`min-h-[100dvh] bg-[var(--bg-deep)] ${isTransactionEntry?"":"pb-[calc(5rem+env(safe-area-inset-bottom))]"}`}>
       <AccessProvider><CategoryProvider>
       <div className={location.pathname.endsWith("/admin")?"max-w-6xl mx-auto":"max-w-md md:max-w-2xl mx-auto"}>
         {/* Top Bar */}
@@ -216,7 +217,7 @@ function AuthenticatedLayout() {
         </AnimatePresence>
 
         {/* Bottom Navigation */}
-        <div className="fixed bottom-0 left-0 right-0 bg-[var(--surface)] border-t border-[var(--divider)] backdrop-blur-xl z-40 pb-[env(safe-area-inset-bottom)]">
+        {!isTransactionEntry&&<div className="fixed bottom-0 left-0 right-0 bg-[var(--surface)] border-t border-[var(--divider)] backdrop-blur-xl z-40 pb-[env(safe-area-inset-bottom)]">
           <div className={location.pathname.endsWith("/admin")?"max-w-6xl mx-auto":"max-w-md md:max-w-2xl mx-auto"}>
             <div className="flex items-center justify-around px-2 py-2 relative">
               {/* Home */}
@@ -270,7 +271,7 @@ function AuthenticatedLayout() {
               </button>
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* More Sheet */}
         <MoreSheet isOpen={showMore} onClose={() => setShowMore(false)} />
