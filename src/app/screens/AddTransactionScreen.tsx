@@ -1,4 +1,5 @@
 import { isAllocationCategory } from '../services/cashFlow';
+import { categorySelection } from '../services/categorySelection';
 import {AccountModal,loanPayload,type FormState} from "./AccountsScreen";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -8,11 +9,12 @@ import { PaymentMethod, PAYMENT_METHODS, isPaymentMethod, isLegacyDigitalAccount
 import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
 import { QuickCategorySheet } from "../components/QuickCategorySheet";
+import { TransactionCategoryPicker } from "../components/TransactionCategoryPicker";
 import { toast } from "sonner";
 import {
   ArrowLeft, ScanLine, Camera, Image as ImageIcon,
   Repeat, ChevronDown, ChevronLeft, ChevronRight,
-  Plus, Pencil, Trash2, Check, X, Bell, Star,
+  Plus, Check, X, Bell,
   Calculator, Calendar, Zap, Sparkles, Clock,
   ArrowDownCircle, ArrowUpCircle, RefreshCw, CalendarClock, Hourglass, FileText,
 } from "lucide-react";
@@ -20,11 +22,11 @@ import {
 // ─── Single Source of Truth ────────────────────────────────────────────────────
 // All categories/subcategories come from the shared CategoryContext.
 // Any changes made in CategoriesScreen are reflected here immediately.
-import { useCategoryContext, Cat, Sub } from "../context/CategoryContext";
+import { useCategoryContext } from "../context/CategoryContext";
 
 import { Briefcase, CreditCard, HandCoins, LineChart, Landmark, Wallet, Smartphone, Banknote } from "lucide-react";
 // ─── Local types ───────────────────────────────────────────────────────────────
-// Cat and Sub are imported from context; Acc is local to this screen.
+// Acc is local to this screen.
 interface Acc { id: string; name: string; emoji: string; icon?: string; type: string; color: string; balance: number; paymentModes?: PaymentMethod[]|null; }
 const getAccountIcon = (type: string) => {
   switch (type?.toLowerCase()) {
@@ -41,22 +43,6 @@ const getAccountIcon = (type: string) => {
 };
 type TxType = "expense" | "income" | "transfer";
 
-
-const AVAILABLE_ICONS = [
-  { id: 'Briefcase', icon: Briefcase },
-  { id: 'CreditCard', icon: CreditCard },
-  { id: 'Landmark', icon: Landmark },
-  { id: 'Zap', icon: Zap },
-  { id: 'Sparkles', icon: Sparkles },
-  { id: 'Clock', icon: Clock },
-  { id: 'HandCoins', icon: HandCoins },
-  { id: 'LineChart', icon: LineChart },
-  { id: 'Image', icon: ImageIcon },
-  { id: 'Calendar', icon: Calendar }
-];
-
-const RECENT_IDS = ["food", "vehicle", "bills"];
-const RECENT_INCOME_IDS = ["i-salary", "i-biz"];
 
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -232,163 +218,6 @@ function CalcModal({ value, onChange, onClose }: {
             ))}
           </div>
         ))}
-      </motion.div>
-    </motion.div>
-  );
-}
-
-// ─── Subcategory Sheet ─────────────────────────────────────────────────────────
-// Reads cat.subs LIVE from context (parent passes cat from getCatsByType).
-// Adds/deletes inside this sheet also call context methods so CategoriesScreen
-// stays in sync as well.
-function SubcategorySheet({ cat, selectedSubId, onSelect, onClose }: {
-  cat: Cat; selectedSubId: string | null; onSelect: (s: Sub) => void; onClose: () => void;
-}) {
-  // Write ops go through the context → propagate to CategoriesScreen instantly
-  const { addSubcategory, deleteSubcategory } = useCategoryContext();
-
-  const [adding, setAdding] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newEmoji, setNewEmoji] = useState("🏷️");
-  const [newIcon, setNewIcon] = useState<any>(null);
-  const [showIconPicker, setShowIconPicker] = useState(false);
-
-  // Use cat.subs directly — they're already live from context via the parent
-  const subs = cat.subs;
-
-  const addSub = () => {
-    if (!newName.trim()) return;
-    addSubcategory(cat.id, { name: newName.trim(), emoji: newEmoji, icon: newIcon });
-    setNewName(""); setNewEmoji("🏷️"); setNewIcon(null); setAdding(false);
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-end"
-      style={{ background: "rgba(0,0,0,0.82)", backdropFilter: "blur(16px)" }}
-      onClick={onClose}>
-      <motion.div
-        initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
-        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-        onClick={e => e.stopPropagation()}
-        className="w-full max-w-md mx-auto rounded-t-[18px]"
-        style={{ background: "var(--surface)", border: "1px solid var(--divider)", borderBottom: "none", maxHeight: "80vh", overflowY: "auto" }}>
-
-        <div className="flex justify-center pt-3 pb-1">
-          <div className="w-9 h-1 rounded-full bg-ink/15" />
-        </div>
-
-        <div className="px-5 pb-8">
-          {/* Header */}
-          <div className="flex items-center justify-between mb-5 pt-2">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl flex items-center justify-center"
-                style={{ background: `${cat.color}25`, border: `1px solid ${cat.color}35` }}>
-                {cat.icon ? <cat.icon className="w-5 h-5" style={{ color: cat.color }} /> : <span className="text-xl">{cat.emoji}</span>}
-              </div>
-              <div>
-                <p className="text-ink font-bold" style={{ fontSize: 17 }}>{cat.name}</p>
-                <p className="text-ink/38" style={{ fontSize: 12 }}>Select subcategory</p>
-              </div>
-            </div>
-            <button onClick={onClose}
-              className="w-8 h-8 rounded-xl flex items-center justify-center"
-              style={{ background: "var(--divider)" }}>
-              <X className="w-4 h-4 text-ink/50" />
-            </button>
-          </div>
-
-          {/* Subcategory list */}
-          <div className="space-y-2">
-            {subs.map(sub => {
-              const isSel = selectedSubId === sub.id;
-              return (
-                <motion.div key={sub.id} layout
-                  whileTap={{ scale: 0.97 }}
-                  className="flex items-center gap-3 px-4 py-3 rounded-2xl cursor-pointer"
-                  style={{
-                    background: isSel ? `${cat.color}1A` : "color-mix(in srgb, var(--ink) 4%, transparent)",
-                    border: isSel ? `1.5px solid ${cat.color}50` : "1px solid var(--divider)",
-                    boxShadow: isSel ? `0 4px 16px ${cat.color}18` : "none",
-                  }}
-                  onClick={() => { onSelect(sub); onClose(); }}>
-                  <div className="w-9 h-9 rounded-xl flex-shrink-0 flex items-center justify-center"
-                    style={{ background: `${cat.color}18`, border: `1px solid ${cat.color}25` }}>
-                    {sub.icon ? <sub.icon className="w-4.5 h-4.5" style={{ color: cat.color }} /> : <span className="text-lg">{sub.emoji}</span>}
-                  </div>
-                  <span className="flex-1 font-semibold"
-                    style={{ fontSize: 14, color: isSel ? "white" : "color-mix(in srgb, var(--ink) 72%, transparent)" }}>
-                    {sub.name}
-                  </span>
-                  {isSel && (
-                    <div className="w-6 h-6 rounded-full flex items-center justify-center"
-                      style={{ background: `linear-gradient(135deg,${cat.color},${cat.color}cc)` }}>
-                      <Check className="w-3.5 h-3.5 text-ink" />
-                    </div>
-                  )}
-                  {!isSel && (
-                    <div className="flex gap-1 opacity-50">
-                      <button onClick={e => { e.stopPropagation(); deleteSubcategory(cat.id, sub.id) }}
-                        className="w-6 h-6 rounded-lg flex items-center justify-center hover:bg-rose-500/15">
-                        <Trash2 className="w-3 h-3 text-rose-400/60" />
-                      </button>
-                    </div>
-                  )}
-                </motion.div>
-              );
-            })}
-          </div>
-
-          {/* Add subcategory */}
-          <AnimatePresence>
-            {adding ? (
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.22 }}
-                className="mt-3 p-4 rounded-2xl" style={{ background: "color-mix(in srgb, var(--ink) 5%, transparent)", border: "1px solid var(--divider)" }}>
-                <div className="flex gap-2 mb-2 relative">
-                  <div className="relative">
-                    {showIconPicker ? (
-                      <div className="absolute top-12 left-0 z-50 shadow-xl rounded-xl p-2 flex flex-wrap gap-2 w-48 border" style={{ background: 'var(--bg)', borderColor: 'var(--divider)' }}>
-                        {AVAILABLE_ICONS.map(ic => (
-                          <button key={ic.id} onClick={() => { setNewIcon(() => ic.icon); setShowIconPicker(false); }} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-ink/5">
-                            <ic.icon className="w-4 h-4 text-ink" />
-                          </button>
-                        ))}
-                        <button onClick={() => { setNewIcon(null); setShowIconPicker(false); }} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-ink/5 text-xs">
-                          🏷️
-                        </button>
-                      </div>
-                    ) : null}
-                    <button onClick={() => setShowIconPicker(!showIconPicker)} className="w-12 h-full flex items-center justify-center rounded-xl bg-ink/7 focus:outline-none">
-                      {newIcon ? (() => { const Icon = newIcon; return <Icon className="w-5 h-5 text-ink" />; })() : <span style={{ fontSize: 20 }}>{newEmoji}</span>}
-                    </button>
-                  </div>
-                  <input value={newName} onChange={e => setNewName(e.target.value)}
-                    placeholder="Subcategory name…" autoFocus
-                    onKeyDown={e => e.key === "Enter" && addSub()}
-                    className="flex-1 px-3 py-2 rounded-xl text-ink placeholder:text-ink/22 focus:outline-none"
-                    style={{ background: "var(--divider)", border: `1px solid ${cat.color}30`, fontSize: 14 }} />
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => setAdding(false)}
-                    className="flex-1 py-2 rounded-xl text-ink/40 text-sm"
-                    style={{ background: "color-mix(in srgb, var(--ink) 5%, transparent)" }}>Cancel</button>
-                  <motion.button whileTap={{ scale: 0.96 }} onClick={addSub}
-                    className="flex-1 py-2 rounded-xl text-ink font-semibold text-sm"
-                    style={{ background: `linear-gradient(135deg,${cat.color},${cat.color}bb)` }}>Add</motion.button>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.button whileTap={{ scale: 0.97 }} onClick={() => setAdding(true)}
-                className="mt-3 w-full flex items-center justify-center gap-2 py-3 rounded-2xl"
-                style={{ background: "color-mix(in srgb, var(--ink) 4%, transparent)", border: "1px dashed var(--divider)", color: cat.color, fontSize: 13, fontWeight: 600 }}>
-                <Plus className="w-4 h-4" />
-                Add Subcategory
-              </motion.button>
-            )}
-          </AnimatePresence>
-        </div>
       </motion.div>
     </motion.div>
   );
@@ -770,8 +599,6 @@ export function AddTransactionScreen() {
 
   // Modal states
   const [showCalc, setShowCalc] = useState(false);
-  const [showCategoryPicker,setShowCategoryPicker]=useState(false);
-  const [showSubSheet, setShowSubSheet] = useState(false);
   const [showNewCatSheet, setShowNewCatSheet] = useState(false);
   const [showAccSheet, setShowAccSheet] = useState(false);
   const [showToAcc, setShowToAcc] = useState(false);
@@ -855,7 +682,7 @@ export function AddTransactionScreen() {
   }, [id]);
 
   // ─── Derive live category list from context ─────────────────────────────────
-  const { getCatsByType, addCategory, pinnedIds, togglePin, flushCategories } = useCategoryContext();
+  const { getCatsByType, addCategory, addSubcategory, pinnedIds, togglePin, flushCategories } = useCategoryContext();
   // Pinned categories first; Array.sort is stable so the rest keep their order.
   const cats = [...getCatsByType(txType === "income" ? "income" : "expense")]
     .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)) || (usage[b.id]||0)-(usage[a.id]||0));
@@ -873,7 +700,7 @@ export function AddTransactionScreen() {
   const handleCreateCategory = (name: string, emoji: string, color: string) => {
     const type = txType === "income" ? "income" : "expense";
     const newId = addCategory({ name, emoji, color, type, subs: [], usage: 1, isCustom: true });
-    setCatId(newId); setSubId(null); setErrors(e => ({ ...e, cat: undefined! }));
+    setCatId(newId); setSubId(null); setErrors(e => ({ ...e, cat: undefined!, sub: undefined! }));
     setShowNewCatSheet(false);
     toast.success(`Category "${name}" created`);
   };
@@ -921,11 +748,12 @@ export function AddTransactionScreen() {
     return `${day} ${month} ${year}, ${hours}:${minutesStr} ${ampm}`;
   };
 
-  const resetCat = () => { setCatId(null); setSubId(null); };
+  const resetCat = () => { setCatId(null); setSubId(null); setErrors(e=>({...e,cat:undefined!,sub:undefined!})); };
 
   // ── Switch transaction type & reset category selection ──
   // When switching types, clear category/subcategory to prevent type mismatch
   const switchType = (t: TxType) => {
+    if(t===txType)return;
     if(t==="transfer"&&!id&&!checkPremium("Transfers",["Move money between your own accounts"]))return;
     setTxType(t); resetCat(); setErrors({}); setReceiptLines([]);
     if(t==="transfer"&&id)setToAccId("");
@@ -943,7 +771,7 @@ export function AddTransactionScreen() {
       else if(receiptLines.reduce((sum,line)=>sum+Math.round(Number(line.amount)*100),0)!==Math.round(receiptTotal*100)||Math.round(Number(amount)*100)!==Math.round(receiptTotal*100))e.receipt="Receipt entries must add up to the printed total";
     } else if (txType !== "transfer") {
       if (!catId) e.cat = "Please select a category";
-      else if (selectedCat?.subs.length && !subId) e.sub = "Please select a subcategory";
+      else if (selectedCat?.subs.length && !selectedSub) e.sub = "Please select a subcategory";
       // Ensure category type matches transaction type
       else if (!selectedCat) {
         e.cat = "Invalid category selected";
@@ -1268,11 +1096,14 @@ export function AddTransactionScreen() {
            </AnimatePresence>
         </div>}
 
-        {txType !== "transfer" && <div className="mx-3 mb-2">
-          <button type="button" aria-label="Choose category" onClick={()=>setShowCategoryPicker(true)} className="w-full min-h-12 rounded-xl bg-[var(--surface)] px-3 py-2 flex items-center gap-2 text-left">
-            <span className="text-lg">{selectedCat?.emoji||"📂"}</span><div className="min-w-0 flex-1"><p className="m-0 text-[11px] text-[var(--ink-muted)]">Category</p><p className="m-0 text-sm font-medium truncate">{selectedCat?selectedCat.name:"Select category"}{selectedSub?" · "+selectedSub.name:""}</p></div><ChevronDown className="w-4 h-4 text-[var(--ink-muted)]"/>
-          </button>
-          {errors.cat||errors.sub?<p className="text-xs text-rose-400 mt-1">{errors.cat||errors.sub}</p>:null}
+        {txType !== "transfer" && <div className="mx-3 mb-2 min-w-0">
+          <TransactionCategoryPicker key={txType} categories={cats} categoryId={catId} subId={subId}
+            pinnedIds={pinnedIds} accent={typeAccent}
+            onCategory={next=>{const selection=categorySelection(catId,subId,next);setCatId(selection.categoryId);setSubId(selection.subId);setErrors(e=>({...e,cat:undefined!,sub:undefined!}));}}
+            onSubcategory={next=>{setSubId(next);setErrors(e=>({...e,sub:undefined!}));}}
+            onClear={resetCat} onNewCategory={handleNewCategoryClick} onPin={togglePin}
+            onNewSubcategory={(parent,sub)=>{const newId=addSubcategory(parent,sub);setSubId(newId);setErrors(e=>({...e,sub:undefined!}));toast.success("Subcategory added");}}/>
+          {errors.cat||errors.sub?<p role="alert" className="text-xs text-rose-400 mt-1">{errors.cat||errors.sub}</p>:null}
           {txType==="expense"&&isAllocationCategory(catId,subId)&&<p className="text-[11px] text-[var(--ink-muted)] mt-1">Deducted from available income. Use Transfer instead for tracked investment accounts; do not record both.</p>}
         </div>}
 
@@ -1515,18 +1346,6 @@ export function AddTransactionScreen() {
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {showCategoryPicker&&<motion.div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={()=>setShowCategoryPicker(false)}>
-          <motion.section role="dialog" aria-modal="true" aria-label="Choose category" className="w-full max-w-md max-h-[80dvh] overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" initial={{y:40}} animate={{y:0}} onClick={e=>e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-3"><h2 className="font-semibold">Choose category</h2><button aria-label="Close categories" className="p-2" onClick={()=>setShowCategoryPicker(false)}><X className="w-5 h-5"/></button></div>
-            <button className="w-full text-left py-3 text-sm font-semibold text-[var(--gold)]" onClick={()=>{setShowCategoryPicker(false);handleNewCategoryClick();}}>+ New category</button>
-            {cats.map(c=><div className="flex items-center border-t border-[var(--divider)]" key={c.id}>
-              <button className="flex-1 min-h-12 flex items-center gap-3 text-left text-sm" onClick={()=>{if(catId!==c.id){setCatId(c.id);setSubId(null);}setErrors(e=>({...e,cat:undefined!,sub:undefined!}));setShowCategoryPicker(false);setShowSubSheet(true);}}><span>{c.emoji}</span><span>{c.name}</span>{catId===c.id&&<Check className="ml-auto w-4 h-4 text-[var(--income)]"/>}</button>
-              <button className="p-3" aria-label={pinnedIds.includes(c.id)?"Unpin "+c.name:"Pin "+c.name} onClick={()=>togglePin(c.id)}><Star className={pinnedIds.includes(c.id)?"w-4 h-4 text-[#FFB703] fill-[#FFB703]":"w-4 h-4 text-[var(--ink-muted)]"}/></button>
-            </div>)}
-          </motion.section>
-        </motion.div>}
-      </AnimatePresence>
-      <AnimatePresence>
         {showNewCatSheet && (
           <QuickCategorySheet
             key="newcat"
@@ -1534,20 +1353,6 @@ export function AddTransactionScreen() {
             accent={typeAccent}
             onClose={() => setShowNewCatSheet(false)}
             onCreate={handleCreateCategory} />
-        )}
-      </AnimatePresence>
-      <AnimatePresence>
-        {showSubSheet && selectedCat && (
-          <SubcategorySheet
-            key="sub"
-            cat={selectedCat}
-            selectedSubId={subId}
-            onSelect={s => {
-              setSubId(s.id);
-              setShowSubSheet(false);
-
-            }}
-            onClose={() => setShowSubSheet(false)} />
         )}
       </AnimatePresence>
       <AnimatePresence>
