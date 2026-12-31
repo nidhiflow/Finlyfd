@@ -171,7 +171,7 @@
     --surface: #FFFFFF;
     --surface-raised: #F1F3F5;
     --ink: #111827;
-    --ink-muted: #6B7280;
+    --ink-muted: #586273;
     --ink-faint: #9CA3AF;
     --divider: rgba(0,0,0,0.1);
 
@@ -357,4 +357,4 @@
 }
 .light-mode ::-webkit-scrollbar-thumb {
   background: #C5C7D0;
-}
+}
