@@ -1,4 +1,4 @@
-import {periodCashFlow} from '../services/cashFlow';
+import {periodCashFlow,allocationKind} from '../services/cashFlow';
 import { paymentMethodLabel } from "../services/paymentMethods";
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from "react";
 import { transactionsAPI, settingsAPI } from "../services/api";
@@ -52,7 +52,7 @@ const TYPE_FILTER_OPTIONS: { id: TxTypeFilter; label: string; color: string }[] 
   { id: "all", label: "All", color: "var(--gold)" },
   { id: "expense", label: "Expense", color: "var(--expense)" },
   { id: "income", label: "Income", color: "var(--income)" },
-  { id: "savings", label: "Legacy allocations", color: "var(--savings)" },
+  { id: "savings", label: "Savings", color: "var(--savings)" },
   { id: "transfer", label: "Transfer", color: "var(--ink-muted)" },
 ];
 
@@ -65,7 +65,7 @@ function countActiveFilters(f: TxFilters) {
 }
 
 function matchesFilters(tx: Transaction, f: TxFilters) {
-  if (f.type !== "all" && tx.type !== f.type) return false;
+  if(f.type==="savings" ? allocationKind(tx)!=="savings" : f.type!=="all"&&tx.type!==f.type) return false;
   if (f.account !== "all" && !tx.accountNames.includes(f.account)) return false;
   if (f.category !== "all" && categoryKey(tx) !== f.category) return false;
   if (f.recurringOnly && !tx.recurring) return false;
@@ -112,7 +112,7 @@ const MOCK_TXS: Transaction[] = [];
 // ─── Grouping Functions ─────────────────────────────────────────────────────────
 interface DateGroup {
   dateKey: string; dayNum: string; dayName: string; monthYear: string;
-  income: number; expense: number; savings: number; balance: number;
+  income: number; expense: number; savings: number; invested:number; balance: number;
   transactions: Transaction[];
 }
 
@@ -131,7 +131,7 @@ function groupByDate(txs: Transaction[]): DateGroup[] {
 
 interface MonthGroup {
   key: string; monthLabel: string; year: number; monthIdx: number;
-  income: number; expense: number; savings: number; balance: number;
+  income: number; expense: number; savings: number; invested:number; balance: number;
   transactions: Transaction[];
 }
 
@@ -188,7 +188,7 @@ function TransactionRow({ transaction, onLongPress }: {
 }) {
   const { categories, getCatById, getSubById } = useCategoryContext();
 
-  const isSavings = transaction.type === "savings";
+  const isSavings = allocationKind(transaction)!==null;
   const isIncome = transaction.type === "income";
   const isExpense = transaction.type === "expense";
   const amountColor = isIncome ? C_INCOME : isSavings ? C_SAVINGS : isExpense ? C_EXPENSE : "var(--ink-muted)";
@@ -250,8 +250,8 @@ function TransactionRow({ transaction, onLongPress }: {
 function ActionSheet({ transaction, onDelete, onEdit, onClose }: {
   transaction: Transaction; onDelete: () => void; onEdit: () => void; onClose: () => void;
 }) {
-  const typeColor = transaction.type === "income" ? C_INCOME : transaction.type === "savings" ? C_SAVINGS : transaction.type === "expense" ? C_EXPENSE : "var(--ink-muted)";
-  const chipBg = transaction.type === "income" ? "var(--income-chip)" : transaction.type === "savings" ? "var(--savings-chip)" : transaction.type === "expense" ? "var(--expense-chip)" : "var(--neutral-chip)";
+  const typeColor = transaction.type === "income" ? C_INCOME : allocationKind(transaction) ? C_SAVINGS : transaction.type === "expense" ? C_EXPENSE : "var(--ink-muted)";
+  const chipBg = transaction.type === "income" ? "var(--income-chip)" : allocationKind(transaction) ? "var(--savings-chip)" : transaction.type === "expense" ? "var(--expense-chip)" : "var(--neutral-chip)";
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 flex items-end" style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)" }} onClick={onClose}>
@@ -675,7 +675,7 @@ export function TransactionsScreen() {
       {/* ─── Summary Strip ──────────────────────────────────────────── */}
       <div className="px-5 py-3">
         <div className="rounded-[18px] p-4" style={{ background: "var(--surface)", border: "1px solid var(--divider)" }}>
-          <div className="grid grid-cols-4 text-center">
+          <div className="grid grid-cols-3 gap-2 text-center">
             <div className="min-w-0">
               <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Income</p>
               <p className="font-fraunces text-[11px] font-bold tabular-nums truncate" style={{ color: C_INCOME }}>
@@ -694,6 +694,8 @@ export function TransactionsScreen() {
                 {summary.savings<0?"−":""}₹{formatINR(summary.savings)}
               </p>
             </div>
+            <div className="min-w-0"><p className="text-[9px] uppercase text-[var(--ink-faint)]">Invested</p><p className="font-fraunces text-xs font-bold text-[var(--savings)]">₹{formatINR(summary.invested)}</p></div>
+            <div className="min-w-0"><p className="text-[9px] uppercase text-[var(--ink-faint)]">Deductions</p><p className="font-fraunces text-xs font-bold">₹{formatINR(summary.totalOutflow)}</p></div>
             <div className="min-w-0">
               <p className="text-[9px] mb-0.5 uppercase tracking-wider font-semibold truncate" style={{ color: "var(--ink-faint)" }}>Unallocated</p>
               <p className="font-fraunces text-[11px] font-bold tabular-nums truncate" style={{ color: C_BALANCE }}>
@@ -750,7 +752,7 @@ export function TransactionsScreen() {
                     <div className="font-fraunces flex items-center gap-2.5 text-[11px] font-bold tabular-nums">
                       {group.income > 0 && <span style={{ color: C_INCOME }}>₹{formatINR(group.income)}</span>}
                       {group.expense > 0 && <span style={{ color: C_EXPENSE }}>₹{formatINR(group.expense)}</span>}
-                      {group.savings > 0 && <span style={{ color: C_SAVINGS }}>₹{formatINR(group.savings)}</span>}
+                      {group.savings > 0 && <span style={{ color: C_SAVINGS }}>₹{formatINR(group.savings)}</span>}{group.invested>0&&<span style={{color:C_SAVINGS}}>Invested ₹{formatINR(group.invested)}</span>}
                     </div>
                     <motion.div
                       animate={{ rotate: isOpen ? 180 : 0 }}
@@ -877,7 +879,7 @@ export function TransactionsScreen() {
                       <div className="font-fraunces flex gap-2.5 text-[11px] tabular-nums font-bold">
                         {group.income > 0 && <span style={{ color: C_INCOME }}>₹{formatINR(group.income)}</span>}
                         {group.expense > 0 && <span style={{ color: C_EXPENSE }}>₹{formatINR(group.expense)}</span>}
-                        {group.savings > 0 && <span style={{ color: C_SAVINGS }}>₹{formatINR(group.savings)}</span>}
+                        {group.savings > 0 && <span style={{ color: C_SAVINGS }}>₹{formatINR(group.savings)}</span>}{group.invested>0&&<span style={{color:C_SAVINGS}}>Invested ₹{formatINR(group.invested)}</span>}
                         <span className="font-semibold" style={{ color: C_BALANCE }}>
                           {group.balance<0?"−":""}₹{formatINR(group.balance)}
                         </span>

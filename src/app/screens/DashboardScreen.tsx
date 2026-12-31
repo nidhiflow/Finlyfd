@@ -370,36 +370,19 @@ export function DashboardScreen() {
               <ChevronRight className="w-3 h-3 cursor-pointer" onClick={nextMonth} />
             </div>
             
-            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">{activeMonthlyBalance?.enabled?"Available bank & cash balance (month-end)":"Unallocated cash flow (excl. loan principal)"}</p>
+            <p className="text-[13px] text-[var(--ink-muted)] mb-1.5">Remaining income (unallocated)</p>
             <p className="font-fraunces text-[var(--ink)] font-medium text-[42px] mb-5 tracking-[-0.01em]" style={{ fontVariantNumeric: "tabular-nums", lineHeight: "1.1" }}>
-              {isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)?"—":<> <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{(activeMonthlyBalance?.enabled?(activeMonthlyBalance.liquidClosing??activeMonthlyBalance.displayBalance):stats.balance).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>}
+              {isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)?"—":<> <sup className="text-[22px] font-normal text-[var(--ink-muted)] relative" style={{ top: "-0.5em" }}>₹</sup>{stats.balance.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>}
             </p>
 
-            <div className="grid grid-cols-[1fr_1px_1fr] gap-[18px]">
-              <div className="flex flex-col">
-                <p className="flex items-center gap-1.5 text-[12px] text-[var(--ink-muted)] mb-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--mint)]"></span>Income
-                </p>
-                <p className="text-[18px] font-semibold text-[var(--ink)] m-0" style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {isLoading||dashboardError?"—":"₹"+stats.income.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-              </div>
-              
-              <div className="bg-[var(--divider)]"></div>
-              
-              <div className="flex flex-col">
-                <p className="flex items-center gap-1.5 text-[12px] text-[var(--ink-muted)] mb-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--coral)]"></span>Expense
-                </p>
-                <p className="text-[18px] font-semibold text-[var(--ink)] m-0" style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {isLoading||dashboardError?"—":"₹"+stats.expense.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-              </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+              {[["Income",stats.income,"var(--income)"],["Expense",stats.expense,"var(--expense)"],["Savings allocated",stats.savings,"var(--savings)"],["Investments",stats.invested,"var(--savings)"]].map(([label,value,color])=><div key={String(label)}><p className="text-xs text-[var(--ink-muted)] mb-1">{label}</p><p className="font-semibold text-lg tabular-nums" style={{color:String(color)}}>{isLoading||dashboardError?"—":"₹"+Number(value).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}</p></div>)}
             </div>
+            {!isLoading&&!dashboardError&&<div className="border-t border-[var(--divider)] mt-3 pt-3 space-y-1 text-xs"><p className="flex justify-between"><span>Total deductions</span><strong>₹{(stats.expense+stats.savings+stats.invested).toLocaleString("en-IN",{maximumFractionDigits:2})}</strong></p>{stats.withdrawn>0&&<p className="flex justify-between"><span>Investment withdrawals (+)</span><span>₹{stats.withdrawn.toLocaleString("en-IN")}</span></p>}{activeMonthlyBalance?.enabled&&<p className="flex justify-between text-[var(--ink-muted)]"><span>Bank & cash at month-end</span><span>₹{(activeMonthlyBalance.liquidClosing??activeMonthlyBalance.displayBalance).toLocaleString("en-IN")}</span></p>}</div>}
           </div>
         </motion.div>
 
-        {!isLoading&&!dashboardError&&loanFlow&&(loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-xl p-4 bg-[var(--surface)] space-y-2"><h3 className="font-semibold">Loan cash flow</h3><div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-[var(--ink-muted)]">Loan proceeds</p><p className="font-medium text-[var(--mint)]">₹{loanFlow.proceeds.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Principal repaid</p><p className="font-medium text-[var(--expense)]">₹{loanFlow.principal.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Cash received incl. loans</p><p>₹{(stats.income+loanFlow.proceeds).toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Expenses, legacy allocations & principal</p><p>₹{(stats.expense+stats.legacyAllocated+loanFlow.principal).toLocaleString("en-IN")}</p></div></div><p className="text-xs text-[var(--ink-muted)]">Interest of ₹{loanFlow.interest.toLocaleString("en-IN")} is already included in expenses. Borrowing and principal do not change your earnings or Finly Score.</p><button className="text-sm text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>View loan accounts</button></section>}
+        {!isLoading&&!dashboardError&&loanFlow&&(loanFlow.proceeds>0||loanFlow.principal>0||loanFlow.interest>0)&&<section className="rounded-xl p-4 bg-[var(--surface)] space-y-2"><h3 className="font-semibold">Loan cash flow</h3><div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-[var(--ink-muted)]">Loan proceeds</p><p className="font-medium text-[var(--mint)]">₹{loanFlow.proceeds.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Principal repaid</p><p className="font-medium text-[var(--expense)]">₹{loanFlow.principal.toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Cash received incl. loans</p><p>₹{(stats.income+loanFlow.proceeds).toLocaleString("en-IN")}</p></div><div><p className="text-[var(--ink-muted)]">Outflows incl. principal</p><p>₹{(stats.expense+stats.savings+stats.invested+loanFlow.principal).toLocaleString("en-IN")}</p></div></div><p className="text-xs text-[var(--ink-muted)]">Interest of ₹{loanFlow.interest.toLocaleString("en-IN")} is already included in expenses. Borrowing and principal do not change your earnings or Finly Score.</p><button className="text-sm text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"repay"}})}>View loan accounts</button></section>}
         {dateMode==="month"&&activeMonthlyBalance&&!isLoading&&<MonthlyBalancePanel key={activeMonthlyBalance.month} data={activeMonthlyBalance} pending={balanceSaving} onChange={updateCarryForward}/>}
         {dateMode==="month"&&dashboardError&&<button onClick={loadDashboardData} className="rounded-xl p-3 text-sm text-[var(--ink-muted)] bg-[var(--surface)]">Could not load monthly balance. Tap to retry.</button>}
 
@@ -538,23 +521,15 @@ export function DashboardScreen() {
             </p>
           </div>
           <div className="bg-[var(--surface)] rounded-[14px] px-4 py-3.5">
-            <p className="text-[12px] text-[var(--ink-muted)] mb-1.5">Savings (income − expenses)</p>
+            <p className="text-[12px] text-[var(--ink-muted)] mb-1.5">Savings rate</p>
             <p className="text-[19px] font-semibold m-0 tabular-nums" style={{ color: "var(--savings)" }}>
-              ₹{stats.savings.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+              {stats.income>0?Math.round(stats.savings/stats.income*100):0}%
             </p>
           </div>
         </div>
 
 
 
-        {!isLoading&&!dashboardError&&<section className="rounded-[14px] p-4 bg-[var(--surface)] space-y-3">
-          <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Invested this period</h3><span className="font-semibold tabular-nums text-[var(--savings)]">₹{stats.invested.toLocaleString("en-IN",{maximumFractionDigits:2})}</span></div>
-          <p className="text-xs text-[var(--ink-muted)]">Investment transfers are not expenses. Contributions can use savings from this period or prior balances.</p>
-          {stats.withdrawn>0&&<div className="flex justify-between text-xs"><span>Investment withdrawals</span><span>₹{stats.withdrawn.toLocaleString("en-IN")}</span></div>}
-          {stats.legacyAllocated>0&&<div className="text-xs text-[var(--ink-muted)]"><p className="flex justify-between"><span>Historical allocations</span><span>₹{stats.legacyAllocated.toLocaleString("en-IN")}</span></p><p>Older savings/investment entries are retained without crediting another account.</p></div>}
-          {stats.income>0&&<p className="text-xs text-[var(--ink-muted)]">Savings rate: {Math.round(stats.savings/stats.income*100)}%</p>}
-          <button type="button" className="text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts")}>View investment accounts</button>
-        </section>}
         {/* ── Spending Overview (pie chart) ── */}
         {dateMode === "custom" && customStart && customEnd ? (
           <SpendingOverview startDate={toISODate(customStart)} endDate={toISODate(customEnd)} />
@@ -579,7 +554,7 @@ export function DashboardScreen() {
               <div className="rounded-[18px] p-4" style={{ background: "rgba(212,162,76,0.08)", border: "1px solid rgba(212,162,76,0.18)" }}>
                 <div className="flex items-center gap-3">
                   <Target className="w-5 h-5 flex-shrink-0" strokeWidth={1.75} style={{ color: "var(--savings)" }} />
-                  <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>You retained <span className="font-semibold tabular-nums" style={{ color: "var(--savings)" }}>₹{stats.savings.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span> in this period</p>
+                  <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>You allocated <span className="font-semibold tabular-nums" style={{ color: "var(--savings)" }}>₹{stats.savings.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span> to savings in this period</p>
                 </div>
               </div>
             )}

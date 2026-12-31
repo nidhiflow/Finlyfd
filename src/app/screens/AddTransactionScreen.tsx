@@ -1,4 +1,4 @@
-import { COST_SUBCATEGORIES, isAllocationCategory } from '../services/cashFlow';
+import { isAllocationCategory } from '../services/cashFlow';
 import {AccountModal,loanPayload,type FormState} from "./AccountsScreen";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -731,7 +731,7 @@ export function AddTransactionScreen() {
   const read=(k:string)=>{try{return JSON.parse(localStorage.getItem(k)||"null");}catch{return null;}};
   const [draft,setDraft]=useState<any>(()=>id?null:read(draftKey));
   const [requestId,setRequestId]=useState(()=>crypto.randomUUID());
-  const [online,setOnline]=useState(navigator.onLine),[advanced,setAdvanced]=useState(!!id),[addAccount,setAddAccount]=useState<"from"|"to"|null>(null);
+  const [online,setOnline]=useState(navigator.onLine),[advanced,setAdvanced]=useState(false),[addAccount,setAddAccount]=useState<"from"|"to"|null>(null);
   const [usage,setUsage]=useState<Record<string,number>>({});
   useEffect(()=>{const change=()=>setOnline(navigator.onLine);window.addEventListener("online",change);window.addEventListener("offline",change);transactionsAPI.getAll({limit:50}).then(rows=>{const n:Record<string,number>={};for(const t of rows)if(t.category_id)n[t.category_id]=(n[t.category_id]||0)+1;setUsage(n);}).catch(()=>{});return()=>{window.removeEventListener("online",change);window.removeEventListener("offline",change);};},[]);
   const [receiptLines,setReceiptLines]=useState<{amount:string;categoryId:string;subId:string;label:string}[]>([]);
@@ -739,7 +739,6 @@ export function AddTransactionScreen() {
   const [receiptTotal,setReceiptTotal]=useState(0);
   const [txType, setTxType] = useState<TxType>("expense");
   const [amount, setAmount] = useState("");
-  const [legacyEntry,setLegacyEntry]=useState<{category:string;sub:string|null}|null>(null);
   const [catId, setCatId] = useState<string | null>(null);
   const [subId, setSubId] = useState<string | null>(null);
   const [accId, setAccId] = useState("");
@@ -771,6 +770,7 @@ export function AddTransactionScreen() {
 
   // Modal states
   const [showCalc, setShowCalc] = useState(false);
+  const [showCategoryPicker,setShowCategoryPicker]=useState(false);
   const [showSubSheet, setShowSubSheet] = useState(false);
   const [showNewCatSheet, setShowNewCatSheet] = useState(false);
   const [showAccSheet, setShowAccSheet] = useState(false);
@@ -823,7 +823,6 @@ export function AddTransactionScreen() {
     if (!id) return;
     transactionsAPI.getById(id)
       .then((tx) => {
-        if(tx.type==="savings"||(tx.type==="expense"&&tx.category_id==="invest"&&isAllocationCategory(tx.category_id,tx.subcategory_id||tx.subcategoryId)))setLegacyEntry({category:tx.category_id,sub:tx.subcategory_id||tx.subcategoryId||null});
         if (tx.type) setTxType(tx.type === "savings" ? "expense" : String(tx.type).toLowerCase() as TxType);
         if (tx.amount) setAmount(String(tx.amount));
         if (tx.category_id) setCatId(tx.category_id);
@@ -859,9 +858,6 @@ export function AddTransactionScreen() {
   const { getCatsByType, addCategory, pinnedIds, togglePin, flushCategories } = useCategoryContext();
   // Pinned categories first; Array.sort is stable so the rest keep their order.
   const cats = [...getCatsByType(txType === "income" ? "income" : "expense")]
-    .filter(c=>txType==="income"||c.id!=="savings"||legacyEntry?.category===c.id)
-    .map(c=>txType!=="income"&&c.id==="invest"?{...c,name:"Insurance & investment costs",subs:[...c.subs.filter(sub=>COST_SUBCATEGORIES.includes(sub.id)||legacyEntry?.sub===sub.id),...(c.subs.some(sub=>sub.id==="iv12")?[]:[{id:"iv12",name:"Investment fees",emoji:"🧾"}])]}:c)
-    .filter(c=>c.id!=="invest"||c.subs.length>0)
     .sort((a, b) => Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id)) || (usage[b.id]||0)-(usage[a.id]||0));
 
   const handleNewCategoryClick = () => {
@@ -886,8 +882,6 @@ export function AddTransactionScreen() {
   const selectedAcc:Acc = ACCOUNTS.find(a => a.id === accId) || { id: '', name: loadingAccounts ? 'Loading...' : 'Select Account', emoji: '🏦', type: '', color: '#4895EF', balance: 0 };
   const selectedTo = ACCOUNTS.find(a => a.id === toAccId);
   const methods=selectedAcc.id?availablePaymentMethods(selectedAcc.type,selectedAcc.paymentModes):[];
-  const recentIds = txType === "income" ? RECENT_INCOME_IDS : RECENT_IDS;
-  const recentCats = cats.filter(c => recentIds.includes(c.id));
 
   // ── Type-specific colors ── Income: green | Expense: red | Transfer: neutral gold accent
   // Hex literals (not CSS vars) here because this screen relies on the `${typeAccent}NN` hex-alpha
@@ -934,7 +928,7 @@ export function AddTransactionScreen() {
   const switchType = (t: TxType) => {
     if(t==="transfer"&&!id&&!checkPremium("Transfers",["Move money between your own accounts"]))return;
     setTxType(t); resetCat(); setErrors({}); setReceiptLines([]);
-    if(t==="transfer"&&legacyEntry)setToAccId("");
+    if(t==="transfer"&&id)setToAccId("");
   };
 
   const validate = () => {
@@ -953,8 +947,7 @@ export function AddTransactionScreen() {
       // Ensure category type matches transaction type
       else if (!selectedCat) {
         e.cat = "Invalid category selected";
-      } else if(txType==="expense"&&isAllocationCategory(catId,subId)&&!(legacyEntry?.category===catId&&legacyEntry?.sub===subId)) {
-        e.cat="Use Transfer for savings and investments";
+
       } else if (selectedCat.type !== txType) {
         e.cat = "Selected category doesn't match transaction type";
       }
@@ -1156,7 +1149,7 @@ export function AddTransactionScreen() {
   };
 
   return (
-    <div className="relative flex flex-col justify-between" style={{ background: "var(--bg-deep)", minHeight: "100vh", paddingBottom: "80px" }}>
+    <div className="relative flex flex-col justify-between" style={{ background: "var(--bg-deep)", paddingBottom: "calc(68px + env(safe-area-inset-bottom))" }}>
       {/* Top glow */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-24 pointer-events-none"
         style={{ background: `radial-gradient(ellipse at 50% 0%,${typeAccent}14 0%,transparent 70%)`, transition: "background 0.4s" }} />
@@ -1166,7 +1159,7 @@ export function AddTransactionScreen() {
         {draft&&<div className="mx-4 mb-3 p-3 rounded-xl bg-[var(--surface)] text-ink space-y-2"><p>Local draft · Not synced</p><div className="flex gap-2"><button className="min-h-11 flex-1 rounded-xl bg-[var(--gold)] text-black" onClick={resumeDraft}>Resume</button><button className="min-h-11 flex-1 border border-[var(--divider)] rounded-xl" onClick={()=>{localStorage.removeItem(draftKey);setDraft(null);setRequestId(crypto.randomUUID());}}>Discard</button></div></div>}
         {!online&&<p className="mx-4 mb-3 text-sm text-[var(--gold)]">Offline · Save a draft and submit when online.</p>}
         {/* ── Type Toggle ── */}
-        <div className="flex gap-2 mx-4 mb-4 bg-[var(--surface)] rounded-[12px] p-1.5">
+        <div className="flex gap-1 mx-3 mb-2 bg-[var(--surface)] rounded-[12px] p-1">
           {[
             { id: "expense" as TxType, label: "Expense", icon: ArrowUpCircle },
             { id: "income" as TxType, label: "Income", icon: ArrowDownCircle },
@@ -1178,7 +1171,7 @@ export function AddTransactionScreen() {
                 key={t.id}
                 onClick={() => switchType(t.id)}
                 whileTap={{ scale: 0.97 }}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-[10px] transition-colors"
+                className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] transition-colors"
                 style={{
                   fontSize: 13.5,
                   fontWeight: 500,
@@ -1192,12 +1185,8 @@ export function AddTransactionScreen() {
           })}
         </div>
 
-        {txType==="expense"&&<div className="mx-4 mb-3 rounded-xl border border-[var(--divider)] px-3 py-2 flex items-center justify-between gap-3 text-xs"><span className="text-[var(--ink-muted)]">Saving or investing? Move money to your own account instead of recording an expense.</span><button type="button" className="shrink-0 text-[var(--gold)] font-semibold" onClick={()=>switchType("transfer")}>Use Transfer</button></div>}
-        {legacyEntry&&<p className="mx-4 mb-3 text-xs text-[var(--gold)]">Historical allocation. To reclassify it, choose Transfer and select the actual destination. Check its opening balance first to avoid counting the same investment twice. Existing recurring schedules retain their previously recorded entries.</p>}
-        {txType==="transfer"&&<p className="mx-4 mb-3 text-xs text-[var(--ink-muted)]">Choose an Investment account for an investment contribution. Transfers do not count as income or expenses.</p>}
-
         {/* ── Amount Card ── */}
-        <div className="mx-4 mb-4 bg-[var(--surface)] rounded-[16px] p-4 relative overflow-hidden">
+        <div className="mx-3 mb-2 bg-[var(--surface)] rounded-[16px] p-3 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-28 h-28 rounded-full pointer-events-none"
             style={{ background: `radial-gradient(circle,${typeAccent}15 0%,transparent 70%)` }} />
           <div className="flex justify-between items-center mb-2 relative z-10">
@@ -1214,7 +1203,7 @@ export function AddTransactionScreen() {
               Calc
             </motion.button>
           </div>
-          <div className="flex items-baseline gap-1.5 font-fraunces font-medium text-[38px] relative z-10" style={{ color: typeAccent }}>
+          <div className="flex items-baseline gap-1.5 font-fraunces font-medium text-[30px] relative z-10" style={{ color: typeAccent }}>
             <span className="text-[22px] text-[var(--ink-faint)]">₹</span>
             <input
               type="text" inputMode="decimal" aria-label="Amount"
@@ -1279,122 +1268,22 @@ export function AddTransactionScreen() {
            </AnimatePresence>
         </div>}
 
-        {/* ── Category Section (Income/Expense only) ── */}
-        {txType !== "transfer" && (
-          <div className="mb-4">
-            <div className="flex items-center justify-between mx-4 mb-2">
-               <p className="text-[11px] tracking-[0.07em] uppercase text-[var(--ink-muted)] m-0">Category {Object.keys(usage).length>0&&<span className="normal-case text-xs">· frequently used first</span>}</p>
-               {catId && (
-                  <button onClick={resetCat}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-[10px] bg-[var(--surface-raised)]"
-                    style={{ fontSize: 10, color: "color-mix(in srgb, var(--ink) 45%, transparent)" }}>
-                    <X className="w-2.5 h-2.5" /> Clear
-                  </button>
-                )}
-            </div>
-            {errors.cat && (
-              <p className="px-4 text-rose-400 mb-1" style={{ fontSize: 11 }}>{errors.cat}</p>
-            )}
-            
-            {/* Horizontal Scroll Categories */}
-            <div className="flex overflow-x-auto gap-2 px-4 pb-2" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-              <style dangerouslySetInnerHTML={{__html: `::-webkit-scrollbar { display: none; }`}} />
-              <button
-                onClick={handleNewCategoryClick}
-                aria-label="Create a new category"
-                className="rounded-[14px] p-2.5 flex flex-col items-center gap-2 flex-shrink-0 w-[72px]"
-                style={{ background: "transparent", border: `1.5px dashed ${typeAccent}88` }}>
-                <div className="w-[32px] h-[32px] rounded-full flex items-center justify-center" style={{ background: `${typeAccent}22`, color: typeAccent }}>
-                  <Plus className="w-4 h-4" />
-                </div>
-                <span style={{ fontSize: 11, fontWeight: 700, color: typeAccent, height: "22px", display: "flex", alignItems: "center" }}>New</span>
-              </button>
-              {cats.map(c => {
-                const isSel = catId === c.id;
-                const isPinned = pinnedIds.includes(c.id);
-                return (
-                  <div key={c.id} className="relative flex-shrink-0">
-                  <motion.button
-                    whileTap={{ scale: 0.92 }}
-                    onClick={() => {
-                      if (catId === c.id) { setShowSubSheet(true); return; }
-                      setCatId(c.id); setSubId(null); setErrors(e => ({ ...e, cat: undefined! }));
-                      setShowSubSheet(true);
-                    }}
-                    className="bg-[var(--surface)] rounded-[14px] p-2.5 flex flex-col items-center gap-2 flex-shrink-0 w-[72px]"
-                    style={{
-                      background: isSel ? `${typeAccent}33` : "var(--surface)",
-                      boxShadow: isSel ? `inset 0 0 0 1.5px ${typeAccent}` : "none",
-                    }}>
-                    <div className="w-[32px] h-[32px] rounded-full flex items-center justify-center"
-                       style={{
-                          background: isSel ? `${typeAccent}25` : "var(--surface-raised)",
-                          color: isSel ? typeAccent : "var(--ink-muted)"
-                       }}>
-                      {c.icon ? <c.icon className="w-4 h-4" /> : <span style={{ fontSize: 16 }}>{c.emoji}</span>}
-                    </div>
-                    <span style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      textAlign: "center",
-                      lineHeight: 1.1,
-                      color: isSel ? "var(--ink)" : "var(--ink-muted)",
-                      wordBreak: "break-word",
-                      padding: "0 4px",
-                      height: "22px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center"
-                    }}>
-                      {c.name}
-                    </span>
-                  </motion.button>
-                  <button
-                    onClick={() => togglePin(c.id)}
-                    aria-label={isPinned ? `Unpin ${c.name}` : `Pin ${c.name}`}
-                    className="absolute -top-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center"
-                    style={{ background: "var(--surface-raised)", border: "1px solid var(--divider)" }}>
-                    <Star className={`w-3 h-3 ${isPinned ? "text-[#FFB703] fill-[#FFB703]" : "text-[var(--ink-muted)]"}`} />
-                  </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Selected subcategory display */}
-            <AnimatePresence>
-              {catId && (
-                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.22 }}
-                  className="px-4 mt-2 overflow-hidden">
-                  <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-[12px]"
-                    style={{
-                      background: selectedCat ? `${selectedCat.color}10` : "color-mix(in srgb, var(--ink) 5%, transparent)",
-                      border: `1px solid ${selectedCat?.color ?? "#fff"}22`,
-                    }}>
-                      {selectedCat?.icon ? <selectedCat.icon className="w-4 h-4" style={{ color: selectedCat.color }} /> : <span style={{ fontSize: 14 }}>{selectedCat?.emoji}</span>}
-                      <div className="flex-1 ml-1">
-                        <div className="flex items-baseline gap-2">
-                           <p className="text-ink font-semibold m-0" style={{ fontSize: 12 }}>{selectedCat?.name}</p>
-                           {subId && <span className="text-ink/60 m-0" style={{ fontSize: 11 }}>→ {selectedSub?.name}</span>}
-                        </div>
-                      </div>
-                      <ChevronRight className="w-3 h-3 text-ink/30" />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        )}
+        {txType !== "transfer" && <div className="mx-3 mb-2">
+          <button type="button" aria-label="Choose category" onClick={()=>setShowCategoryPicker(true)} className="w-full min-h-12 rounded-xl bg-[var(--surface)] px-3 py-2 flex items-center gap-2 text-left">
+            <span className="text-lg">{selectedCat?.emoji||"📂"}</span><div className="min-w-0 flex-1"><p className="m-0 text-[11px] text-[var(--ink-muted)]">Category</p><p className="m-0 text-sm font-medium truncate">{selectedCat?selectedCat.name:"Select category"}{selectedSub?" · "+selectedSub.name:""}</p></div><ChevronDown className="w-4 h-4 text-[var(--ink-muted)]"/>
+          </button>
+          {errors.cat||errors.sub?<p className="text-xs text-rose-400 mt-1">{errors.cat||errors.sub}</p>:null}
+          {txType==="expense"&&isAllocationCategory(catId,subId)&&<p className="text-[11px] text-[var(--ink-muted)] mt-1">Deducted from available income. Use Transfer instead for tracked investment accounts; do not record both.</p>}
+        </div>}
 
         {/* ── Grid: Account & Date ── */}
-        <div className="grid grid-cols-2 gap-3 mx-4 mb-4">
+        <div className="grid grid-cols-2 gap-2 mx-3 mb-2">
            {/* Account */}
            <motion.button whileTap={{ scale: 0.98 }} onClick={() => setShowAccSheet(true)}
-              className="rounded-[14px] p-3 flex items-center gap-2.5 text-left"
+              className="rounded-[14px] p-2 flex items-center gap-2 text-left"
               style={{
                  background: `${typeAccent}25`,
-                 border: errors.acc ? "1px solid #EF4444" : "none"
+                 border: errors.account ? "1px solid #EF4444" : "none"
               }}>
               <div className="w-[30px] h-[30px] rounded-full flex items-center justify-center flex-shrink-0" style={{ background: "rgba(0,0,0,0.2)", color: typeAccent }}>
                  {(() => {
@@ -1410,7 +1299,7 @@ export function AddTransactionScreen() {
 
            {/* Date & Time */}
            <motion.button whileTap={{ scale: 0.98 }} onClick={() => setShowDate(true)}
-              className="bg-[var(--surface)] rounded-[14px] p-3 flex items-center gap-2.5">
+              className="bg-[var(--surface)] rounded-[14px] p-2 flex items-center gap-2">
               <div className="w-[30px] h-[30px] rounded-[10px] flex items-center justify-center flex-shrink-0" style={{ background: "var(--orange-bg)", color: "var(--orange)" }}>
                  <Calendar className="w-[14px] h-[14px]" />
               </div>
@@ -1421,13 +1310,12 @@ export function AddTransactionScreen() {
            </motion.button>
         </div>
 
-        {errors.acc && <p className="text-rose-400 mt-0.5 mb-2 px-5" style={{ fontSize: 11 }}>{errors.acc}</p>}
+        {errors.account && <p className="text-rose-400 mt-0.5 mb-2 px-5" style={{ fontSize: 11 }}>{errors.account}</p>}
 
-        {!id&&(txType==="income"||txType==="expense")&&<button type="button" className="w-full rounded-xl border border-[var(--divider)] min-h-11 text-sm text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:txType==="income"?"create":"repay"}})}>{txType==="income"?"Record loan proceeds instead":"Record a loan repayment instead"}</button>}
-        <div className="rounded-[14px] p-3 bg-[var(--surface)]">
+        <div className="mx-3 mb-2 rounded-[14px] p-2 bg-[var(--surface)]">
           <fieldset disabled={!selectedAcc.id}>
-            <legend className="block text-xs text-[var(--ink-muted)] mb-2">Payment method (optional)</legend>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <legend className="block text-xs text-[var(--ink-muted)] mb-1">Payment method (optional)</legend>
+            <div className="grid grid-cols-4 gap-1.5">
               {methods.map(method => {
                 const MethodIcon = {upi:Smartphone,netbanking:Landmark,card:CreditCard,cheque:FileText,cash:Banknote,other:FileText}[method];
                 const chosen = paymentMethod === method;
@@ -1435,12 +1323,10 @@ export function AddTransactionScreen() {
                   <label key={method || "none"} className="relative cursor-pointer">
                     <input type="radio" name="transaction-payment-method" value={method} checked={chosen}
                       onChange={() => setPaymentMethod(method)} className="peer sr-only" />
-                    <span className="flex min-h-[82px] flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-3 text-sm font-semibold text-center border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)] hover:border-[var(--income)] peer-checked:border-[var(--income)] peer-checked:bg-[var(--income-chip)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--income)] peer-disabled:opacity-50">
-                      <MethodIcon aria-hidden="true" className="h-5 w-5" style={{color:chosen?"var(--income)":"var(--ink-muted)"}} />
+                    <span className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] leading-tight font-semibold text-center border border-[var(--divider)] bg-[var(--surface-raised)] text-[var(--ink)] hover:border-[var(--income)] peer-checked:border-[var(--income)] peer-checked:bg-[var(--income-chip)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--income)] peer-disabled:opacity-50">
+                      <MethodIcon aria-hidden="true" className="h-3.5 w-3.5" style={{color:chosen?"var(--income)":"var(--ink-muted)"}} />
                       <span>{PAYMENT_METHODS.find(p => p.id === method)?.label}</span>
-                      <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center rounded-full border" style={{borderColor:chosen?"var(--income)":"var(--ink-faint)",color:"var(--income)"}}>
-                        {chosen&&<Check className="h-3 w-3"/>}
-                      </span>
+
                     </span>
                   </label>
                 );
@@ -1453,7 +1339,7 @@ export function AddTransactionScreen() {
         {/* ── Transfer To Account (replaces Date in the grid layout if transfer, or adds new row) ── */}
         {txType === "transfer" && (
           <motion.button whileTap={{ scale: 0.98 }} onClick={() => setShowToAcc(true)}
-             className="mx-4 mb-4 rounded-[14px] p-3 flex items-center gap-2.5 text-left w-[calc(100%-32px)]"
+             className="mx-3 mb-2 rounded-[14px] p-2 flex items-center gap-2 text-left"
              style={{
                 background: selectedTo ? `${selectedTo.color}25` : "color-mix(in srgb, var(--ink) 5%, transparent)",
                 border: errors.toAcc ? "1px solid #EF4444" : "none"
@@ -1483,7 +1369,7 @@ export function AddTransactionScreen() {
           </motion.button>
         )}
 
-        {txType==="transfer"&&selectedTo&&selectedAcc.type.toLowerCase()!=="investment"&&selectedTo.type.toLowerCase()==="investment"&&<p className="mx-4 mb-3 text-xs text-[var(--income)]">Investment contribution · this increases the investment account without increasing expenses.</p>}
+        {txType==="transfer"&&selectedTo&&selectedAcc.type.toLowerCase()!=="investment"&&selectedTo.type.toLowerCase()==="investment"&&<p className="mx-4 mb-3 text-xs text-[var(--income)]">Investment contribution · deducted from available income.</p>}
         {txType==="transfer"&&selectedTo&&selectedAcc.type.toLowerCase()==="investment"&&selectedTo.type.toLowerCase()!=="investment"&&<p className="mx-4 mb-3 text-xs text-[var(--ink-muted)]">Investment withdrawal · this is not earned income.</p>}
         {receiptLines.length>0&&<section className="mx-4 mb-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface)] p-4 space-y-3">
           <div className="flex items-center justify-between"><strong className="text-sm">Review {receiptLines.length} receipt entries</strong><button className="text-xs text-ink/60" onClick={()=>setReceiptLines([])}>Use single total</button></div>
@@ -1496,9 +1382,9 @@ export function AddTransactionScreen() {
           </div>;})}
         </section>}
         {/* ── Spacer to push actions to bottom ── */}
-        <div className="flex-1 min-h-[8px]" />
+        
 
-        <button className="mx-4 mb-3 py-3 rounded-xl border border-[var(--divider)] text-ink text-sm" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options · note, receipt, recurring"}</button>
+        <div className="flex gap-2 mx-3 mb-2"><button className="flex-1 min-h-10 rounded-xl border border-[var(--divider)] text-ink text-xs" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options · note, receipt, recurring"}</button>{!id&&(txType==="income"||txType==="expense")&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:txType==="income"?"create":"repay"}})}>{txType==="income"?"Loan proceeds":"Loan repayment"}</button>}</div>
         {/* ── Compact Action Row (Attachments, Recurring, AI) ── */}
         {(advanced||recurring)&&<div className="flex gap-2.5 mx-4 mb-4 mt-2">
            {/* Scan AI (Primary secondary action) */}
@@ -1591,17 +1477,17 @@ export function AddTransactionScreen() {
         </AnimatePresence>
 
         {/* ── Save Button ── */}
-        <div className="mx-4 mt-2 mb-2">
+        <div className="fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-deep)] border-t border-[var(--divider)]"><div className="max-w-md md:max-w-2xl mx-auto px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
            <motion.button
               whileTap={{ scale: 0.97 }}
               onClick={handleSave}
               disabled={saving || saved}
-              className="w-full rounded-[16px] py-4 flex items-center justify-center gap-2 text-[15px] font-semibold"
+              className="w-full rounded-[14px] min-h-12 py-2 flex items-center justify-center gap-2 text-[15px] font-semibold"
               style={{ background: typeAccent, color: "#241310" }}>
               <Check className="w-[15px] h-[15px]" style={{ stroke: "#241310" }} strokeWidth={2.5} />
               {saving ? "Saving…" : !online&&!id?"Save offline draft":"Save transaction"}
            </motion.button>
-        </div>
+        </div></div>
 
       </div>
 
@@ -1629,6 +1515,18 @@ export function AddTransactionScreen() {
         )}
       </AnimatePresence>
       <AnimatePresence>
+        {showCategoryPicker&&<motion.div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={()=>setShowCategoryPicker(false)}>
+          <motion.section role="dialog" aria-modal="true" aria-label="Choose category" className="w-full max-w-md max-h-[80dvh] overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" initial={{y:40}} animate={{y:0}} onClick={e=>e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3"><h2 className="font-semibold">Choose category</h2><button aria-label="Close categories" className="p-2" onClick={()=>setShowCategoryPicker(false)}><X className="w-5 h-5"/></button></div>
+            <button className="w-full text-left py-3 text-sm font-semibold text-[var(--gold)]" onClick={()=>{setShowCategoryPicker(false);handleNewCategoryClick();}}>+ New category</button>
+            {cats.map(c=><div className="flex items-center border-t border-[var(--divider)]" key={c.id}>
+              <button className="flex-1 min-h-12 flex items-center gap-3 text-left text-sm" onClick={()=>{if(catId!==c.id){setCatId(c.id);setSubId(null);}setErrors(e=>({...e,cat:undefined!,sub:undefined!}));setShowCategoryPicker(false);setShowSubSheet(true);}}><span>{c.emoji}</span><span>{c.name}</span>{catId===c.id&&<Check className="ml-auto w-4 h-4 text-[var(--income)]"/>}</button>
+              <button className="p-3" aria-label={pinnedIds.includes(c.id)?"Unpin "+c.name:"Pin "+c.name} onClick={()=>togglePin(c.id)}><Star className={pinnedIds.includes(c.id)?"w-4 h-4 text-[#FFB703] fill-[#FFB703]":"w-4 h-4 text-[var(--ink-muted)]"}/></button>
+            </div>)}
+          </motion.section>
+        </motion.div>}
+      </AnimatePresence>
+      <AnimatePresence>
         {showNewCatSheet && (
           <QuickCategorySheet
             key="newcat"
@@ -1647,10 +1545,7 @@ export function AddTransactionScreen() {
             onSelect={s => {
               setSubId(s.id);
               setShowSubSheet(false);
-              // Move to the next field
-              setTimeout(() => {
-                setShowAccSheet(true);
-              }, 300);
+
             }}
             onClose={() => setShowSubSheet(false)} />
         )}
