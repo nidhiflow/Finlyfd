@@ -764,6 +764,7 @@ export function AddTransactionScreen() {
     const e: Record<string, string> = {};
     if (!amount || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !/^\d+(?:\.\d{0,2})?$/.test(amount)) e.amount = "Please enter a positive amount (up to two decimal places)";
     if (!accId) e.account = "Select an account";
+    if(paymentMethod&&!methods.includes(paymentMethod)&&!(id&&originalAccounts.from===accId))e.paymentMethod="Choose a payment method enabled for this account";
     if (recurring && recurEndType === "on_date" && (!recurEndDate || new Date(recurEndDate).setHours(23,59,59,999) < date.getTime())) e.repeat = "Select an end date on or after the transaction date";
     if (recurring && recurEndType === "after_n" && (!Number.isInteger(Number(recurOccurrences)) || Number(recurOccurrences) < 1 || Number(recurOccurrences) > 10000)) e.repeat = "Enter a repeat count from 1 to 10000";
     if(receiptLines.length){
@@ -792,7 +793,7 @@ export function AddTransactionScreen() {
     const d={requestId,txType,amount,catId,subId,accId,toAccId,paymentMethod,date:date.toISOString(),note,recurring,title,recurFreq,recurInterval,recurDayOfMonth,recurEndType,recurEndDate:recurEndDate?.toISOString(),recurOccurrences,recurAutoCreate,recurReminder};
     try{localStorage.setItem(draftKey,JSON.stringify(d));setDraft(d);toast.info("Draft saved on this device. Not synced.");}catch{toast.error("Device storage is unavailable. Keep this screen open.");}
   };
-  const resumeDraft=()=>{if(!draft)return;setRequestId(draft.requestId);setTxType(draft.txType);setAmount(draft.amount);setCatId(draft.catId);setSubId(draft.subId);setAccId(draft.accId);setToAccId(draft.toAccId);setPaymentMethod(availablePaymentMethods(ACCOUNTS.find(a=>a.id===draft.accId)?.type||"").includes(draft.paymentMethod as PaymentMethod)?draft.paymentMethod:"");setDate(new Date(draft.date));setNote(draft.note);setRecurring(draft.recurring);setTitle(draft.title);setRecurFreq(draft.recurFreq);setRecurInterval(draft.recurInterval);setRecurDayOfMonth(draft.recurDayOfMonth);setRecurEndType(draft.recurEndType);setRecurEndDate(draft.recurEndDate?new Date(draft.recurEndDate):null);setRecurOccurrences(draft.recurOccurrences);setRecurAutoCreate(draft.recurAutoCreate);setRecurReminder(draft.recurReminder);setAdvanced(Boolean(draft.recurring||draft.note));setDraft(null);};
+  const resumeDraft=()=>{if(!draft)return;setRequestId(draft.requestId);setTxType(draft.txType);setAmount(draft.amount);setCatId(draft.catId);setSubId(draft.subId);setAccId(draft.accId);setToAccId(draft.toAccId);const draftAccount=ACCOUNTS.find(a=>a.id===draft.accId);setPaymentMethod(draftAccount&&availablePaymentMethods(draftAccount.type,draftAccount.paymentModes).includes(draft.paymentMethod as PaymentMethod)?draft.paymentMethod:"");setDate(new Date(draft.date));setNote(draft.note);setRecurring(draft.recurring);setTitle(draft.title);setRecurFreq(draft.recurFreq);setRecurInterval(draft.recurInterval);setRecurDayOfMonth(draft.recurDayOfMonth);setRecurEndType(draft.recurEndType);setRecurEndDate(draft.recurEndDate?new Date(draft.recurEndDate):null);setRecurOccurrences(draft.recurOccurrences);setRecurAutoCreate(draft.recurAutoCreate);setRecurReminder(draft.recurReminder);setAdvanced(Boolean(draft.recurring||draft.note));setDraft(null);};
   const handleSave = async () => {
     if (saving || saved) return;
     if(draft){toast.info("Resume or discard your saved draft first.");return;}
@@ -1148,7 +1149,7 @@ export function AddTransactionScreen() {
         <div className="mx-3 mb-1.5 rounded-[14px] p-1.5 bg-[var(--surface)]">
           <fieldset disabled={!selectedAcc.id}>
             <legend className="block text-xs text-[var(--ink-muted)] mb-1">Payment method (optional)</legend>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-4 gap-1.5" style={{gridTemplateColumns:`repeat(${Math.max(1,methods.length)}, minmax(0, 1fr))`}}>
               {methods.map(method => {
                 const MethodIcon = {upi:Smartphone,netbanking:Landmark,card:CreditCard,cheque:FileText,cash:Banknote,other:FileText}[method];
                 const chosen = paymentMethod === method;
@@ -1166,6 +1167,7 @@ export function AddTransactionScreen() {
               })}
             </div>
           </fieldset>
+          {errors.paymentMethod&&<p role="alert" className="text-xs text-[var(--expense)] mt-1">{errors.paymentMethod}</p>}
           {selectedAcc.id&&isLegacyDigitalAccount(selectedAcc.type)?<p className="text-xs text-[var(--ink-muted)] mt-2">Existing digital-account entry. Select the actual bank account to reconcile it.</p>:id&&paymentMethod&&!methods.includes(paymentMethod)?<p className="text-xs text-[var(--ink-muted)] mt-2">Previously recorded payment method: {PAYMENT_METHODS.find(p=>p.id===paymentMethod)?.label}. It will be preserved unless you choose a new method.</p>:null}
         </div>
 
