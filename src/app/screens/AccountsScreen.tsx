@@ -4,8 +4,9 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { LoanPanel } from "../components/LoanPanel";
 import { AccountBalanceBanner } from "../components/AccountBalanceBanner";
+import { AccountPaymentMethods } from "../components/AccountPaymentMethods";
 import { accountsAPI, authAPI, loansAPI } from "../services/api";
-import { PAYMENT_METHODS, PaymentMethod as PaymentMode, isLegacyDigitalAccount, suggestedPaymentMethods, isPaymentMethod } from "../services/paymentMethods";
+import { PAYMENT_METHODS, PaymentMethod as PaymentMode, isLegacyDigitalAccount, suggestedPaymentMethods, availablePaymentMethods, accountPaymentMethodsForType, isPaymentMethod } from "../services/paymentMethods";
 import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
 import {
@@ -178,7 +179,7 @@ function AccountCard({ account, visible, onEdit, onDelete, onTogglePrimary }: {
         <div className="flex items-center justify-between mt-2.5 pl-14">
           {/* Payment chips */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            {suggestedPaymentMethods(account.type).map(m => {
+            {availablePaymentMethods(account.type,account.hasConfiguredModes?account.paymentModes:null).map(m => {
               const pm = PAYMENT_MODES.find(x => x.id === m);
               return pm ? (
                 <span key={m} className="flex items-center gap-1 px-2 py-0.5 rounded-full"
@@ -292,7 +293,7 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
     name: editAccount.name,
     type: isLegacyDigitalAccount(editAccount.type)?"wallet":editAccount.type,
     bankName: editAccount.bankName ?? "",
-    paymentModes: editAccount.hasConfiguredModes?editAccount.paymentModes:suggestedPaymentMethods(editAccount.type),
+    paymentModes: availablePaymentMethods(editAccount.type,editAccount.hasConfiguredModes?editAccount.paymentModes:null),
     trackBalance: editAccount.trackBalance,
     // Do NOT pre-fill openingBalance with the live balance — that would
     // overwrite the DB opening balance and cause double-counting when
@@ -321,6 +322,7 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
     const e: typeof errors = {};
     if (!form.name.trim()) e.name = "Account name is required";
     if (currType.hasBank && !form.bankName.trim() && (!editAccount || form.type!==editAccount.type)) e.bankName = "Please select or enter your bank or institution";
+    if(!newLoan&&!legacy&&!form.paymentModes.length)e.paymentModes="Select at least one payment method";
     if(newLoan&&l){
       if(!moneyValid(l.principal)) e.loan="Enter a valid loan amount";
       else if(l.annualRate&&!moneyValid(l.annualRate,true)||Number(l.annualRate)>100) e.loan="Enter an annual interest rate between 0 and 100%";
@@ -407,7 +409,7 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
                 <div className="grid grid-cols-4 gap-2">
                   {(isLegacyDigitalAccount(editAccount?.type)?[...ACCOUNT_TYPES,LEGACY_TYPE]:ACCOUNT_TYPES).filter(t=>!editAccount||((editAccount.type==="loan")=== (t.id==="loan"))).map(t => (
                     <button key={t.id} type="button"
-                      onClick={() => setForm(prev=>({...prev,type:t.id,bankName:t.hasBank?prev.bankName:"",color:t.color,paymentModes:suggestedPaymentMethods(t.id)}))} aria-pressed={form.type===t.id}
+                      onClick={() => setForm(prev=>prev.type===t.id?prev:({...prev,type:t.id,bankName:t.hasBank?prev.bankName:"",color:t.color,paymentModes:accountPaymentMethodsForType(prev.type,t.id,prev.paymentModes)}))} aria-pressed={form.type===t.id}
                       className="flex flex-col items-center gap-1.5 py-3 rounded-2xl transition-all"
                       style={{
                         background: form.type === t.id ? `linear-gradient(135deg,${t.color}28,${t.color}12)` : "color-mix(in srgb, var(--ink) 4%, transparent)",
@@ -451,11 +453,8 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
                 {errors.loan&&<p role="alert" className="text-xs text-rose-400">{errors.loan}</p>}
               </section>}
               {!newLoan&&(legacy?<p className="rounded-xl px-3 py-3 text-xs leading-relaxed text-ink/70" style={{background:"var(--surface-raised)"}}>This is an existing digital account. Its balance and history are preserved. For new UPI payments, choose the actual bank account. To reconcile old entries, edit their account individually; changing the type here does not merge accounts.</p>:(
-                <div>
-                  <label className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>PAYMENT METHODS</label>
-                  <p className="text-xs text-ink/55 mb-2">Choose a payment method when recording each transaction. All methods share this account's balance.</p>
-                  <div className="flex flex-wrap gap-2">{PAYMENT_MODES.filter(m=>suggestedPaymentMethods(form.type).includes(m.id)).map(m=><span key={m.id} className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)",color:"var(--ink-muted)"}}><m.icon className="w-3.5 h-3.5"/>{m.label}</span>)}</div>
-                </div>
+                <AccountPaymentMethods type={form.type} selected={form.paymentModes} accent={currType.color} disabled={saving} error={errors.paymentModes}
+                  onChange={methods=>{set("paymentModes",methods);setErrors(prev=>({...prev,paymentModes:undefined}));}}/>
               ))}
               {!isEdit&&!newLoan&&<div><label htmlFor="opening-balance" className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>OPENING BALANCE (OPTIONAL)</label><input id="opening-balance" type="text" inputMode="decimal" value={form.openingBalance} onChange={e=>set("openingBalance",e.target.value)} placeholder="₹0.00" className="w-full px-4 py-3.5 rounded-2xl text-ink" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)"}}/><p className="text-xs text-ink/50 mt-1">Enter the balance before your first recorded transaction. Debt can be negative.</p>{errors.openingBalance&&<p className="text-xs text-rose-400">{errors.openingBalance}</p>}</div>}
 
