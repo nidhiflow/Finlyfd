@@ -1,3 +1,4 @@
+import { DateField } from "../components/CalendarPicker";
 import {useAccess} from "../context/AccessContext";
 import { useState, useEffect, useRef } from "react";
 import { savingsGoalsAPI, accountsAPI } from "../services/api";
@@ -73,7 +74,6 @@ function GoalFormModal({ goal, accounts, onSave, onClose }: {
   const [target, setTarget] = useState(goal?.target?.toString() || "");
   const [saved, setSaved] = useState(goal?.saved?.toString() || "0");
   const [targetDate, setTargetDate] = useState(goal?.targetDate || "");
-  const dateInputRef=useRef<HTMLInputElement>(null);
   const validTargetDate=/^\d{4}-\d{2}-\d{2}$/.test(targetDate)&&Number.isFinite(Date.parse(targetDate+"T00:00:00Z"))&&new Date(targetDate+"T00:00:00Z").toISOString().slice(0,10)===targetDate;
   const [type, setType] = useState<Goal["type"]>(goal?.type || "one-time");
   const [trackingMode, setTrackingMode] = useState<Goal["trackingMode"]>(goal?.trackingMode || "Manual");
@@ -218,8 +218,7 @@ function GoalFormModal({ goal, accounts, onSave, onClose }: {
           <div>
             <label htmlFor="goal-target-date" className={labelCls}>Target Date (optional)</label>
             <div className="flex gap-2 items-center">
-              <input id="goal-target-date" ref={dateInputRef} type="date" className={inputCls+" min-w-0 flex-1"} value={validTargetDate?targetDate:""} onChange={e=>setTargetDate(e.target.value)} style={{fontSize:14,colorScheme:"dark"}} />
-              <button type="button" aria-label="Open target date calendar" onClick={()=>{const input=dateInputRef.current;try{if(input?.showPicker)input.showPicker();else input?.focus();}catch{input?.focus();}}} className="p-3 rounded-xl border border-ink/10 text-[var(--gold)]"><Calendar className="w-5 h-5"/></button>
+              <DateField id="goal-target-date" label="Target date" optional className={inputCls+" min-w-0 flex-1"} value={validTargetDate?targetDate:""} onChange={setTargetDate}/>
               {targetDate&&<button type="button" aria-label="Clear target date" onClick={()=>setTargetDate("")} className="p-2 text-ink/50"><X className="w-4 h-4"/></button>}
             </div>
             {targetDate&&!validTargetDate&&<p className="text-xs text-ink/60 mt-1">Previous value: {targetDate}. Select a date or clear it.</p>}
