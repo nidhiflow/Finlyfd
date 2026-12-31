@@ -27,7 +27,8 @@ test('transaction entry keeps compact single-selection payment buttons and a fix
   assert.match(form,/type="radio" name="transaction-payment-method"/);
   assert.match(form,/fixed bottom-0 left-0 right-0 z-40/);
   assert.match(form,/paddingBottom: "calc\(68px \+ env\(safe-area-inset-bottom\)\)"/);
-  assert.match(form,/aria-label="Choose category"/);
+  assert.match(form,/<TransactionCategoryPicker/);
+  assert.doesNotMatch(form,/showCategoryPicker|showSubSheet/);
   assert.match(layout,/!isTransactionEntry&&<div className="fixed bottom-0/);
   assert.doesNotMatch(form,/Use Transfer for savings and investments/);
 });

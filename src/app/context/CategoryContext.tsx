@@ -309,7 +309,7 @@ interface CategoryContextValue {
   deleteCategory: (id: string) => void;
 
   // Subcategory CRUD
-  addSubcategory:    (parentId: string, sub: Omit<Sub, "id">) => void;
+  addSubcategory:    (parentId: string, sub: Omit<Sub, "id">) => string;
   updateSubcategory: (parentId: string, subId: string, updates: Partial<Sub>) => void;
   deleteSubcategory: (parentId: string, subId: string) => void;
 
@@ -591,6 +591,7 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
       c.id === parentId ? { ...c, subs: [...c.subs, { ...sub, id }] } : c,
     ));
     touch();
+    return id;
   }, [touch]);
 
   const updateSubcategory = useCallback((parentId: string, subId: string, updates: Partial<Sub>) => {
