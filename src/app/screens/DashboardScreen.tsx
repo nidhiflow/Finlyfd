@@ -469,11 +469,11 @@ export function DashboardScreen() {
             <h3 className="text-sm font-semibold text-[var(--ink)]">Loans</h3>
             <button className="text-xs font-medium text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts")}>View loans</button>
           </div>
-          <div className="grid grid-cols-2 gap-3 mt-3">
+          {loanDetails===null||loanDetails.length===0?<div className="grid grid-cols-2 gap-3 mt-3">
             <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Received this period</p><p className="text-sm font-semibold text-[var(--income)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.proceeds)}</p></div>
             <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Repaid this period</p><p className="text-sm font-semibold text-[var(--expense)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.principal+loanFlow.interest)}</p></div>
-          </div>
-          {hasLoans&&<CurrentLoanBalance loans={loanDetails} fallbackPrincipal={outstandingPrincipal}/>}
+          </div>:null}
+          <CurrentLoanBalance loans={loanDetails} fallbackPrincipal={hasLoans?outstandingPrincipal:undefined} entries={periodTransactions}/>
           {loanDetails&&hasLoans&&<LoanRepaymentReview key={user?.id||"current-user"} userId={user?.id||""}
             expenses={periodTransactions.filter(tx=>isReviewableLoanExpense(tx,tx.category_id?getCatById(tx.category_id)?.name:undefined))}
             loans={loanDetails} accountName={id=>accountsList.find(a=>a.id===id)?.name||"Bank account"}
