@@ -516,6 +516,7 @@ export const loansAPI={
   getAll:()=>apiCall<TrackedLoan[]>("/api/loans",{method:"GET"}),
   create:(data:Record<string,unknown>)=>apiCall<TrackedLoan>("/api/loans",{method:"POST",body:JSON.stringify(data)}),
   repay:(id:string,data:Record<string,unknown>)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/repay`,{method:"POST",body:JSON.stringify(data)}),
+  linkExpense:(id:string,data:Record<string,unknown>)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/link-expense`,{method:"POST",body:JSON.stringify(data)}),
   correctLast:(id:string,request:string)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/correct-last`,{method:"POST",body:JSON.stringify({request,confirm:true})}),
   getCashFlow:(params:DateRangeParams)=>{const p=new URLSearchParams();if(params.month)p.set("month",params.month);if(params.startDate)p.set("startDate",params.startDate);if(params.endDate)p.set("endDate",params.endDate);return apiCall<{proceeds:number;principal:number;interest:number}>("/api/loans/cash-flow?"+p.toString(),{method:"GET"});}
 };

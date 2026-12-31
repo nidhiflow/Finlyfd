@@ -1,10 +1,11 @@
+import {suggestsLoanRepayment,UNLINKED_LOAN_EXPENSE,repaymentSplit,indianDay} from "../services/loanExpense";
 import { isAllocationCategory } from '../services/cashFlow';
 import { categorySelection } from '../services/categorySelection';
 import {AccountModal,loanPayload,type FormState} from "./AccountsScreen";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate, useParams, useLocation } from "react-router";
-import { transactionsAPI, accountsAPI, aiAPI, authAPI, loansAPI } from "../services/api";
+import { transactionsAPI, accountsAPI, aiAPI, authAPI, loansAPI, type TrackedLoan } from "../services/api";
 import { PaymentMethod, PAYMENT_METHODS, isPaymentMethod, isLegacyDigitalAccount, availablePaymentMethods } from "../services/paymentMethods";
 import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
@@ -574,6 +575,14 @@ export function AddTransactionScreen() {
   const [accId, setAccId] = useState("");
   const [toAccId, setToAccId] = useState("");
   const [paymentMethod,setPaymentMethod]=useState<PaymentMethod|"">("");
+  const [loans,setLoans]=useState<TrackedLoan[]>([]);
+  const [loanLoad,setLoanLoad]=useState<"loading"|"ready"|"error">("loading");
+  const [manualLoanLink,setManualLoanLink]=useState(false);
+  const [loanSelection,setLoanSelection]=useState("");
+  const [loanInterest,setLoanInterest]=useState("");
+  const [originalExpense,setOriginalExpense]=useState<any>(null);
+  const refreshLoans=()=>{setLoanLoad("loading");loansAPI.getAll().then(rows=>{setLoans(rows);setLoanLoad("ready");}).catch(()=>setLoanLoad("error"));};
+  useEffect(()=>{refreshLoans();},[]);
   const [originalAccounts,setOriginalAccounts]=useState<{from?:string;to?:string}>({});
   const [date, setDate] = useState(new Date());
   const [note, setNote] = useState("");
@@ -651,6 +660,7 @@ export function AddTransactionScreen() {
     if (!id) return;
     transactionsAPI.getById(id)
       .then((tx) => {
+        setOriginalExpense(tx);
         if (tx.type) setTxType(tx.type === "savings" ? "expense" : String(tx.type).toLowerCase() as TxType);
         if (tx.amount) setAmount(String(tx.amount));
         if (tx.category_id) setCatId(tx.category_id);
@@ -707,6 +717,18 @@ export function AddTransactionScreen() {
   };
   const selectedCat = cats.find(c => c.id === catId);
   const selectedSub = selectedCat?.subs.find(s => s.id === subId);
+  const loanCategory=txType==="expense"&&suggestsLoanRepayment(catId,selectedCat?.name);
+  const showLoanLink=txType==="expense"&&!originalExpense?.loan_event&&(loanCategory||manualLoanLink);
+  const availableLoans=loans.filter(l=>l.status!=="closed");
+  const linkedLoan=showLoanLink?availableLoans.find(l=>l.id===loanSelection):undefined;
+  const split=linkedLoan?repaymentSplit(amount,loanInterest,linkedLoan.outstanding):null;
+  const moneyLabel=(n:number)=>"₹"+n.toLocaleString("en-IN",{maximumFractionDigits:2});
+  const unchangedExpense=()=>originalExpense&&originalExpense.type==="expense"&&
+    Number(originalExpense.amount)===Number(amount)&&originalExpense.account_id===accId&&
+    +new Date(originalExpense.date)===+date&&String(originalExpense.payment_method??"")===paymentMethod&&
+    String(originalExpense.category_id??"")===String(catId??"")&&
+    String(originalExpense.subcategory_id??originalExpense.subcategoryId??"")===String(subId??"")&&
+    String(originalExpense.note??"")===note&&!originalExpense.is_recurring&&!originalExpense.repeat_group_id;
   const selectedAcc:Acc = ACCOUNTS.find(a => a.id === accId) || { id: '', name: loadingAccounts ? 'Loading...' : 'Select Account', emoji: '🏦', type: '', color: '#4895EF', balance: 0 };
   const selectedTo = ACCOUNTS.find(a => a.id === toAccId);
   const methods=selectedAcc.id?availablePaymentMethods(selectedAcc.type,selectedAcc.paymentModes):[];
@@ -749,14 +771,14 @@ export function AddTransactionScreen() {
     return `${day} ${month} ${year}, ${hours}:${minutesStr} ${ampm}`;
   };
 
-  const resetCat = () => { setCatId(null); setSubId(null); setErrors(e=>({...e,cat:undefined!,sub:undefined!})); };
+  const resetCat = () => { setLoanSelection("");setLoanInterest("");setCatId(null); setSubId(null); setErrors(e=>({...e,cat:undefined!,sub:undefined!})); };
 
   // ── Switch transaction type & reset category selection ──
   // When switching types, clear category/subcategory to prevent type mismatch
   const switchType = (t: TxType) => {
     if(t===txType)return;
     if(t==="transfer"&&!id&&!checkPremium("Transfers",["Move money between your own accounts"]))return;
-    setTxType(t); resetCat(); setErrors({}); setReceiptLines([]);
+    setTxType(t);setManualLoanLink(false); resetCat(); setErrors({}); setReceiptLines([]);
     if(t==="transfer"&&id)setToAccId("");
   };
 
@@ -784,11 +806,23 @@ export function AddTransactionScreen() {
     } else {
       if (!toAccId || accId === toAccId) e.toAcc = "From and To accounts must be different";
     }
+    if(showLoanLink){
+      if(loanSelection!==UNLINKED_LOAN_EXPENSE&&!linkedLoan)e.loan="Choose the loan account, or select ordinary expense";
+      if(linkedLoan){
+        if(split?.error)e.loan=split.error;
+        else if(!online)e.loan="Connect to the internet to record a linked repayment";
+        else if(recurring||receiptLines.length)e.loan="Loan repayments cannot be recurring or split receipts";
+        else if(isAllocationCategory(catId,subId))e.loan="Choose a loan expense category";
+        else if(id&&!unchangedExpense())e.loan="Save any changes as an ordinary expense first, then reopen it to link the saved payment";
+        else if(!Number.isFinite(+date)||indianDay(date)<linkedLoan.startDate)e.loan="Payment date must be on or after loan tracking started";
+      }
+    }
     setErrors(e);
     return e;
   };
 
   const saveDraft=()=>{
+    if(showLoanLink&&loanSelection!==UNLINKED_LOAN_EXPENSE){toast.info("Connect to the internet to save a loan repayment.");return;}
     if(id||receiptLines.length){toast.info("Offline drafts support manual new entries only.");return;}
     const d={requestId,txType,amount,catId,subId,accId,toAccId,paymentMethod,date:date.toISOString(),note,recurring,title,recurFreq,recurInterval,recurDayOfMonth,recurEndType,recurEndDate:recurEndDate?.toISOString(),recurOccurrences,recurAutoCreate,recurReminder};
     try{localStorage.setItem(draftKey,JSON.stringify(d));setDraft(d);toast.info("Draft saved on this device. Not synced.");}catch{toast.error("Device storage is unavailable. Keep this screen open.");}
@@ -797,7 +831,7 @@ export function AddTransactionScreen() {
   const handleSave = async () => {
     if (saving || saved) return;
     if(draft){toast.info("Resume or discard your saved draft first.");return;}
-    if(!online&&!id&&!receiptLines.length){saveDraft();return;}
+    if(!online&&!id&&!receiptLines.length&&!linkedLoan){saveDraft();return;}
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
       toast.error(Object.values(validationErrors)[0]);
@@ -829,7 +863,10 @@ export function AddTransactionScreen() {
         reminder_days_before: recurring ? recurReminder : null
       };
 
-      if(receiptLines.length){
+      if(linkedLoan&&split){
+        if(id)await loansAPI.linkExpense(linkedLoan.id,{transactionId:id,expected:originalExpense,principal:split.principal,interest:split.interest});
+        else await loansAPI.repay(linkedLoan.id,{request_id:requestId,principal:split.principal,interest:split.interest,date:indianDay(date),transaction_date:date.toISOString(),fundingId:accId,payment_method:paymentMethod||null,note:note||null,category_id:catId,subcategory_id:subId});
+      } else if(receiptLines.length){
         await transactionsAPI.createBatch(receiptRequest,receiptLines.map(line=>({...payload,amount:Number(line.amount),category_id:line.categoryId,subcategoryId:line.subId||null,note:[note,line.label].filter(Boolean).join(" · "),is_recurring:false,repeat_frequency:null})));
       } else if (id) {
         await transactionsAPI.update(id, payload);
@@ -839,7 +876,7 @@ export function AddTransactionScreen() {
       if(!id){localStorage.removeItem(draftKey);localStorage.setItem(lastKey,JSON.stringify({account:accId,method:paymentMethod}));setDraft(null);}
       setSaved(true);
     } catch (error) {
-      if(!id&&!receiptLines.length&&(!navigator.onLine||error instanceof TypeError))saveDraft();
+      if(!linkedLoan&&!id&&!receiptLines.length&&(!navigator.onLine||error instanceof TypeError))saveDraft();
       console.error("Failed to save transaction:", error);
       toast.error((error as any)?.message || "Failed to save transaction");
     } finally { setSaving(false); }
@@ -1102,13 +1139,33 @@ export function AddTransactionScreen() {
         {txType !== "transfer" && <div className="mx-3 mb-1.5 min-w-0">
           <TransactionCategoryPicker key={txType} categories={cats} categoryId={catId} subId={subId}
             pinnedIds={pinnedIds} accent={typeAccent}
-            onCategory={next=>{const selection=categorySelection(catId,subId,next);setCatId(selection.categoryId);setSubId(selection.subId);setErrors(e=>({...e,cat:undefined!,sub:undefined!}));}}
+            onCategory={next=>{if(next!==catId){setLoanSelection("");setLoanInterest("");}const selection=categorySelection(catId,subId,next);setCatId(selection.categoryId);setSubId(selection.subId);setErrors(e=>({...e,cat:undefined!,sub:undefined!}));}}
             onSubcategory={next=>{setSubId(next);setErrors(e=>({...e,sub:undefined!}));}}
             onClear={resetCat} onNewCategory={handleNewCategoryClick} onPin={togglePin}
             onNewSubcategory={(parent,sub)=>{const newId=addSubcategory(parent,sub);setSubId(newId);setErrors(e=>({...e,sub:undefined!}));toast.success("Subcategory added");}}/>
           {errors.cat||errors.sub?<p role="alert" className="text-xs text-rose-400 mt-1">{errors.cat||errors.sub}</p>:null}
           {txType==="expense"&&isAllocationCategory(catId,subId)&&<p className="text-[11px] text-[var(--ink-muted)] mt-1">Deducted from available income. Use Transfer instead for tracked investment accounts; do not record both.</p>}
         </div>}
+
+        {showLoanLink&&<section className="mx-3 mb-2 rounded-xl bg-[var(--surface)] border border-[var(--divider)] p-2 space-y-2 text-[var(--ink)]">
+          <label htmlFor="repayment-loan" className="block text-xs font-semibold">Pay towards loan</label>
+          <select id="repayment-loan" value={loanSelection} onChange={e=>{setLoanSelection(e.target.value);setLoanInterest("");setErrors(prev=>({...prev,loan:""}));}} className="w-full rounded-lg bg-[var(--bg-deep)] text-[var(--ink)] border border-[var(--divider)] min-h-10 px-2 text-sm">
+            <option value="">{loanLoad==="loading"?"Loading loans…":"Choose loan account"}</option>
+            {availableLoans.map(l=><option key={l.id} value={l.id}>{l.name} · {moneyLabel(l.outstanding)}</option>)}
+            <option value={UNLINKED_LOAN_EXPENSE}>Ordinary expense (not a tracked loan)</option>
+          </select>
+          {loanLoad==="error"&&<button type="button" className="text-xs text-[var(--gold)]" onClick={refreshLoans}>Couldn't load loans. Retry</button>}
+          {loanLoad==="ready"&&!availableLoans.length&&<p className="text-xs text-[var(--ink-muted)]">No open tracked loans. Add one in Accounts, or choose ordinary expense.</p>}
+          {linkedLoan&&<><div className="grid grid-cols-2 gap-2 items-center">
+            <label className="text-xs text-[var(--ink-muted)]">Interest included (₹)
+              <input type="text" inputMode="decimal" value={loanInterest} placeholder="0" onChange={e=>setLoanInterest(e.target.value)} className="block w-full mt-1 rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)] p-2 text-sm text-[var(--ink)]"/>
+            </label>
+            <div className="text-xs text-[var(--ink-muted)]">Principal repayment <span className="block font-semibold text-[var(--ink)] tabular-nums mt-1">{split&&!split.error?moneyLabel(split.principal):"—"}</span>
+              {split&&!split.error&&<span className="block">Remaining {moneyLabel(linkedLoan.outstanding-split.principal)}</span>}
+            </div>
+          </div><p className="text-[11px] text-[var(--ink-muted)]">{id?"Links this existing expense. No additional bank debit.":"One payment updates both expense and loan balance."}</p></>}
+          {errors.loan&&<p role="alert" className="text-xs text-[var(--expense)]">{errors.loan}</p>}
+        </section>}
 
         {/* ── Grid: Account & Date ── */}
         <div className="grid grid-cols-2 gap-1.5 mx-3 mb-1.5">
@@ -1219,7 +1276,7 @@ export function AddTransactionScreen() {
         {/* ── Spacer to push actions to bottom ── */}
         
 
-        <div className="flex gap-2 mx-3 mb-2"><button className="flex-1 min-h-10 rounded-xl border border-[var(--divider)] text-ink text-xs" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options"}</button>{!id&&(txType==="income"||txType==="expense")&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:txType==="income"?"create":"repay"}})}>{txType==="income"?"Loan proceeds":"Loan repayment"}</button>}</div>
+        <div className="flex gap-2 mx-3 mb-2"><button className="flex-1 min-h-10 rounded-xl border border-[var(--divider)] text-ink text-xs" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options"}</button>{!id&&txType==="income"&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"create"}})}>Loan proceeds</button>}{txType==="expense"&&!loanCategory&&!originalExpense?.loan_event&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" aria-pressed={manualLoanLink} onClick={()=>{setManualLoanLink(v=>!v);setLoanSelection("");setLoanInterest("");}}>{manualLoanLink?"Hide loan link":"Loan repayment"}</button>}</div>
         {/* ── Compact Action Row (Attachments, Recurring, AI) ── */}
         {(advanced||recurring)&&<div className="flex gap-2.5 mx-4 mb-4 mt-2">
            {/* Scan AI (Primary secondary action) */}
@@ -1313,7 +1370,7 @@ export function AddTransactionScreen() {
 
         {/* Save is pinned to the visible viewport, independent of form height. */}
         <TransactionSaveBar visible={!(showCalc||showRepeatSheet||showNewCatSheet||showAccSheet||showToAcc||showDate||showRecurEndDate||showCamera||showPremiumModal||addAccount||saved)}
-          accent={typeAccent} disabled={saving||saved} label={saving?"Saving…":!online&&!id?"Save offline draft":"Save transaction"} onSave={handleSave}/>
+          accent={typeAccent} disabled={saving||saved} label={saving?"Saving…":linkedLoan&&id?"Link existing expense":!online&&!id?"Save offline draft":"Save transaction"} onSave={handleSave}/>
 
       </div>
 
