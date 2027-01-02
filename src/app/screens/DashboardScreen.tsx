@@ -190,6 +190,7 @@ export function DashboardScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showScoreInfo, setShowScoreInfo] = useState(false);
 
+  const [checklistLoaded,setChecklistLoaded]=useState(false);
   const [gettingStarted, setGettingStarted] = useState({
     hasTransaction: false, hasAccount: false, hasBudget: false, hasGoal: false,
   });
@@ -311,7 +312,7 @@ export function DashboardScreen() {
         hasAccount: (accounts || []).length > 0,
         hasBudget: (budgets?.categories || []).length > 0,
         hasGoal: (goals || []).length > 0,
-      });
+      });setChecklistLoaded(true);
     }).catch(console.error);
   }, [gettingStartedDismissed]);
 
@@ -495,7 +496,7 @@ export function DashboardScreen() {
 
         {/* ── Getting Started checklist (first-time users) ── */}
         <AnimatePresence>
-          {!gettingStartedDismissed && !gettingStartedComplete && (
+          {checklistLoaded && !gettingStartedDismissed && !gettingStartedComplete && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
@@ -751,14 +752,14 @@ export function DashboardScreen() {
                 style={{ background: "var(--surface-raised)" }}>
                 <Wallet className="w-3.5 h-3.5" strokeWidth={1.75} style={{ color: "var(--ink-faint)" }} />
                 <span style={{ fontSize: 11, color: "var(--ink-faint)", fontWeight: 600 }}>
-                  {accountsList.length > 0 ? `${accountsList.length} Accounts` : "No accounts"}
+                  {isLoading?"Loading…":dashboardError?"Unavailable":accountsList.length > 0 ? `${accountsList.length} Accounts` : "No accounts"}
                 </span>
               </div>
             </div>
 
             {/* Individual accounts */}
             <div className="space-y-3">
-              {accountsList.length === 0 ? (
+              {isLoading?<LoadingRows label="Loading accounts" count={2}/>:dashboardError?<p className="text-xs text-[var(--ink-muted)]">Account balances unavailable.</p>:accountsList.length === 0 ? (
                 <div className="py-6">
                   <EmptyState
                     icon={Landmark}
