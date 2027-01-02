@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate } from "react-router";
 import {
-  ArrowLeft, Repeat, Edit2, Pause, Play, Trash2, Filter,
+  ArrowLeft, Repeat, Plus, Edit2, Pause, Play, Trash2, Filter,
   ChevronDown, Calendar, TrendingUp, AlertCircle, CheckCircle2,
   Landmark, Briefcase, CreditCard, Wallet, Coins, ArrowRightLeft, HandCoins
 } from "lucide-react";
@@ -218,7 +218,7 @@ export function RecurringTransactionsScreen() {
               <ArrowLeft className="w-5 h-5 text-ink/70" />
             </motion.button>
             <p className="text-ink font-bold" style={{fontSize:17}}>Recurring Transactions</p>
-            <motion.button whileTap={{scale:0.88}} onClick={() => setShowFilters(v => !v)}
+            <motion.button whileTap={{scale:0.88}} aria-label="Filter recurring transactions" onClick={() => setShowFilters(v => !v)}
               className="w-9 h-9 rounded-2xl flex items-center justify-center"
               style={{
                 background: showFilters ? "rgba(212,162,76,0.22)" : "var(--divider)",
@@ -228,6 +228,12 @@ export function RecurringTransactionsScreen() {
             </motion.button>
           </div>
 
+          <div className="px-4 mb-3">
+            <button type="button" onClick={() => navigate("/dashboard/add-transaction",{state:{createRecurring:true}})}
+              className="w-full flex items-center justify-center gap-2 min-h-11 rounded-xl bg-[var(--gold)] text-[#241B0A] font-semibold text-sm">
+              <Plus className="w-4 h-4"/> Add recurring transaction
+            </button>
+          </div>
           {/* Stats */}
           <div className="px-4 mb-4">
             <div className="grid grid-cols-3 gap-2">
@@ -310,7 +316,7 @@ export function RecurringTransactionsScreen() {
                 </div>
                 <p className="text-ink font-bold" style={{fontSize:16}}>No recurring transactions</p>
                 <p className="text-ink/45 text-center" style={{fontSize:13}}>
-                  Create your first recurring<br />transaction to automate your finances
+                  {recurring.length === 0 ? "Add an income, expense or transfer to automate future entries." : "No schedules match these filters."}
                 </p>
               </div>
             ) : (

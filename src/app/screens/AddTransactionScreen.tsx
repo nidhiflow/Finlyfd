@@ -8,7 +8,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate, useParams, useLocation } from "react-router";
 import { transactionsAPI, accountsAPI, aiAPI, authAPI, loansAPI, type TrackedLoan } from "../services/api";
-import { PaymentMethod, PAYMENT_METHODS, isPaymentMethod, isLegacyDigitalAccount, availablePaymentMethods } from "../services/paymentMethods";
+import { PaymentMethod, PAYMENT_METHODS, isPaymentMethod, isLegacyDigitalAccount, availablePaymentMethods, paymentMethodForAccount } from "../services/paymentMethods";
 import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
 import { QuickCategorySheet } from "../components/QuickCategorySheet";
@@ -395,14 +395,14 @@ function RepeatSelectionModal({ selected, onSelect, onClose }: { selected: strin
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-2 space-y-1">
           {REPEAT_OPTIONS.map(opt => (
-            <div key={opt.id}
+            <button type="button" key={opt.id} aria-pressed={selected===opt.id}
                  onClick={() => { onSelect(opt.id); onClose(); }}
-                 className="py-4 px-2 cursor-pointer flex items-center justify-between rounded-xl hover:bg-ink/5">
+                 className="w-full py-4 px-2 text-left cursor-pointer flex items-center justify-between rounded-xl hover:bg-ink/5">
               <span className="text-[16px] font-medium" style={{ color: selected === opt.id ? "var(--accent, #4895EF)" : "var(--ink)" }}>
                 {opt.label}
               </span>
               {selected === opt.id && <Check className="w-5 h-5" style={{ color: "var(--accent, #4895EF)" }} />}
-            </div>
+            </button>
           ))}
         </div>
       </div>
@@ -445,7 +445,7 @@ export function AddTransactionScreen() {
   const [originalAccounts,setOriginalAccounts]=useState<{from?:string;to?:string}>({});
   const [date, setDate] = useState(new Date());
   const [note, setNote] = useState("");
-  const [recurring, setRecurring] = useState(false);
+  const [recurring, setRecurring] = useState(() => !id && location.state?.createRecurring === true && hasPremium(authAPI.getCurrentUser()));
   const [title, setTitle] = useState("");
   const [recurFreq, setRecurFreq] = useState<string>("monthly");
   const [recurInterval, setRecurInterval] = useState<number>(1);
@@ -640,6 +640,13 @@ export function AddTransactionScreen() {
     if(t==="transfer"&&!id&&!checkPremium("Transfers",["Move money between your own accounts"]))return;
     setTxType(t);setManualLoanLink(false); resetCat(); setErrors({}); setReceiptLines([]);
     if(t==="transfer"&&id)setToAccId("");
+  };
+
+  const toggleRecurring = () => {
+    if (recurring) { setRecurring(false); return; }
+    if (linkedLoan || receiptLines.length) { toast.info("Loan repayments and split receipts cannot repeat"); return; }
+    if (!checkPremium("Recurring Transactions", ["Automate income, expenses and transfers", "Manage repeat dates and schedules"])) return;
+    setRecurring(true);
   };
 
   const validate = () => {
@@ -956,7 +963,7 @@ export function AddTransactionScreen() {
              <div className="flex items-center gap-2">
                <p className="text-[11px] tracking-[0.07em] uppercase text-[var(--ink-muted)] m-0 w-[45px]">Title</p>
                <input
-                  value={title}
+                  aria-label="Recurring title" value={title}
                   onChange={e => setTitle(e.target.value)}
                   placeholder="e.g. Netflix Subscription"
                   className="flex-1 bg-transparent border-none text-[var(--ink)] font-inter text-[13.5px] outline-none placeholder:text-[var(--ink-faint)]"
@@ -1137,6 +1144,12 @@ export function AddTransactionScreen() {
         {/* ── Spacer to push actions to bottom ── */}
         
 
+        <button type="button" aria-pressed={recurring} onClick={toggleRecurring}
+          className="mx-3 mb-2 flex items-center justify-between min-h-10 rounded-xl px-3 border border-[var(--divider)] text-xs font-medium"
+          style={{color:recurring?"var(--gold)":"var(--ink)",background:recurring?"var(--surface-raised)":"var(--surface)"}}>
+          <span className="flex items-center gap-2"><Repeat className="w-4 h-4"/>Recurring transaction</span>
+          <span>{recurring?"On":"Off"}</span>
+        </button>
         <div className="flex gap-2 mx-3 mb-2"><button className="flex-1 min-h-10 rounded-xl border border-[var(--divider)] text-ink text-xs" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options"}</button>{!id&&txType==="income"&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"create"}})}>Loan proceeds</button>}{txType==="expense"&&!loanCategory&&!originalExpense?.loan_event&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" aria-pressed={manualLoanLink} onClick={()=>{setManualLoanLink(v=>!v);setLoanSelection("");setLoanInterest("");}}>{manualLoanLink?"Hide loan link":"Loan repayment"}</button>}</div>
         {/* ── Compact Action Row (Attachments, Recurring, AI) ── */}
         {(advanced||recurring)&&<div className="flex gap-2.5 mx-4 mb-4 mt-2">
@@ -1171,21 +1184,7 @@ export function AddTransactionScreen() {
              </motion.button>
            </div>
            
-           {/* Recurring Mini Toggle */}
-           <motion.button whileTap={{ scale: 0.96 }} onClick={() => {
-               if (!checkPremium("Recurring Transactions", [
-                 "Automate your daily, weekly, or monthly expenses",
-                 "Auto-generate transaction logs on schedule",
-                 "Detailed recurring forecasts & calendars",
-                 "Manage active repeat schedules in one place"
-               ])) return;
-               if(receiptLines.length){toast.info("Split receipts cannot repeat");return;}
-               setRecurring(!recurring);
-           }}
-              className="px-4 bg-[var(--surface)] rounded-[14px] flex items-center justify-center transition-colors"
-              style={{ color: recurring ? "var(--gold)" : "var(--ink-muted)", border: recurring ? "1px solid var(--gold)" : "1px solid transparent" }}>
-              <Repeat className="w-[15px] h-[15px]" />
-           </motion.button>
+
         </div>}
 
         <AnimatePresence>
@@ -1198,17 +1197,17 @@ export function AddTransactionScreen() {
               <div className="p-3.5 rounded-[14px]" style={{ background: "var(--surface)", border: `1px solid ${typeAccent}30` }}>
                 <p className="text-ink/60 font-semibold mb-2.5" style={{ fontSize: 11, letterSpacing: "0.5px" }}>RECURRING SETTINGS</p>
                 <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between cursor-pointer" onClick={() => setShowRepeatSheet(true)}>
+                  <button type="button" className="flex items-center justify-between cursor-pointer text-left min-h-10" onClick={() => setShowRepeatSheet(true)}>
                     <span className="text-ink" style={{ fontSize: 13 }}>Frequency</span>
                     <span className="font-semibold" style={{ fontSize: 13, color: typeAccent }}>
                       {REPEAT_OPTIONS.find(o => o.id === recurFreq)?.label || "Every Month"}
                     </span>
-                  </div>
+                  </button>
                   <div className="h-px bg-ink/5" />
                   <div className="flex items-center justify-between">
                     <span className="text-ink" style={{ fontSize: 13 }}>Ends</span>
                     <select
-                      value={recurEndType} onChange={e => setRecurEndType(e.target.value as any)}
+                      aria-label="Recurring end condition" value={recurEndType} onChange={e => setRecurEndType(e.target.value as any)}
                       className="bg-transparent text-right font-semibold focus:outline-none"
                       style={{ fontSize: 13, color: typeAccent }}>
                       <option value="never">Never</option>
@@ -1222,7 +1221,8 @@ export function AddTransactionScreen() {
                       <span className="inline-flex items-center gap-2"><Calendar size={14}/> {recurEndDate ? dateLabel(recurEndDate) : "Select end date"}</span>
                     </button>
                   )}
-                  {recurEndType === "after_n" && <input type="number" min="1" max="10000" value={recurOccurrences} onChange={e => setRecurOccurrences(e.target.value)} placeholder="Total occurrences including first" className="w-full rounded-lg bg-transparent border border-ink/10 p-2 text-ink" />}
+                  {errors.repeat&&<p role="alert" className="text-xs text-[var(--expense)]">{errors.repeat}</p>}
+                  {recurEndType === "after_n" && <input aria-label="Total occurrences" type="number" min="1" max="10000" value={recurOccurrences} onChange={e => setRecurOccurrences(e.target.value)} placeholder="Total occurrences including first" className="w-full rounded-lg bg-transparent border border-ink/10 p-2 text-ink" />}
                 </div>
               </div>
             </motion.div>
@@ -1275,7 +1275,7 @@ export function AddTransactionScreen() {
             loading={loadingAccounts}
             onAdd={()=>setAddAccount("from")}
             legacyId={originalAccounts.from}
-            selected={accId} onSelect={a => {if(a.id!==accId)setPaymentMethod("");setAccId(a.id);}}
+            selected={accId} onSelect={a => {if(a.id!==accId)setPaymentMethod(previous=>paymentMethodForAccount(previous,a.type,a.paymentModes));setAccId(a.id);}}
             onClose={() => setShowAccSheet(false)}
             excludeId={txType === "transfer" ? toAccId : undefined} />
         )}
@@ -1301,7 +1301,7 @@ export function AddTransactionScreen() {
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {saved && <SuccessOverlay key="success" txType={txType} onDone={() => navigate("/dashboard/transactions")} />}
+        {saved && <SuccessOverlay key="success" txType={txType} onDone={() => navigate(location.state?.createRecurring && recurring ? "/dashboard/recurring" : "/dashboard/transactions")} />}
       </AnimatePresence>
       <AnimatePresence>
         {showCamera && (

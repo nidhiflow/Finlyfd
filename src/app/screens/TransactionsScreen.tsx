@@ -1,4 +1,4 @@
-import { LoadingRows } from "../components/FinlySkeleton";
+import { FinlySkeleton, LoadingRows } from "../components/FinlySkeleton";
 import {ledgerCashFlow,isLedgerInvestment,matchesLedgerType} from '../services/cashFlow';
 import { paymentMethodLabel } from "../services/paymentMethods";
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from "react";
@@ -425,6 +425,7 @@ export function TransactionsScreen() {
   const [deleteTx, setDeleteTx] = useState<Transaction | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError,setLoadError]=useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [filters, setFilters] = useState<TxFilters>(DEFAULT_FILTERS);
   const [weekStart,setWeekStart] = useState(0);
@@ -432,7 +433,7 @@ export function TransactionsScreen() {
 
   // Load transactions from real API
   const loadTransactions = async () => {
-    setIsLoading(true);
+    setIsLoading(true);setLoadError(false);
     try {
       const txData = await transactionsAPI.getAll();
       
@@ -461,6 +462,7 @@ export function TransactionsScreen() {
       };});
       setTransactions(mapped);
     } catch (err) {
+      setLoadError(true);
       console.error(err);
       toast.error("Failed to load transactions");
     } finally {
@@ -671,13 +673,13 @@ export function TransactionsScreen() {
       {/* ─── Summary Strip ──────────────────────────────────────────── */}
       <div className="px-4 py-3">
         <div className="rounded-[18px] px-2.5 py-3 sm:px-4" style={{ background: "var(--surface)", border: "1px solid var(--divider)" }}>
-          <LedgerMetrics summary={summary}/>
+          {isLoading?<FinlySkeleton className="h-10 w-full" label="Loading ledger totals"/>:loadError?<p role="alert" className="text-xs text-[var(--ink-muted)]">Ledger totals could not be loaded. <button type="button" onClick={loadTransactions} className="underline">Retry</button></p>:<LedgerMetrics summary={summary}/>}
         </div>
       </div>
 
       {/* ─── Transaction List ───────────────────────────────────────── */}
       <div className="px-4 relative z-10">
-        {isLoading && filtered.length === 0 && period !== "Calendar" ? <LoadingRows label="Loading transactions" count={5}/> : filtered.length === 0 && period !== "Calendar" ? (
+        {isLoading ? <LoadingRows label="Loading transactions" count={5}/> : filtered.length === 0 && period !== "Calendar" ? (
           <div className="flex flex-col items-center py-20">
             <div className="w-16 h-16 rounded-[14px] flex items-center justify-center mb-4"
               style={{ background: "var(--surface-raised)", border: "1.5px dashed var(--divider)" }}>

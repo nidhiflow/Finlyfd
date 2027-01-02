@@ -295,7 +295,7 @@ export function LoginScreen() {
                 We've sent a code to {email}
               </p>
               <p className="text-xs text-blue-400/70 mb-6">
-                Demo: Use any 6-digit code (e.g., 123456)
+                Use the code from your verification email.
               </p>
 
               <div className="flex gap-2 justify-center mb-6">
