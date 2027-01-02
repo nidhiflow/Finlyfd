@@ -45,3 +45,10 @@ test('week start preference and local calendar dates are respected',()=>{
  assert.equal(localDateKey(new Date(2026,0,31,23,59)),'2026-01-31');
  assert.deepEqual(day(parseLocalDateKey('2026-01-31')),[2026,1,31]);
 });
+
+test('quarterly and half-yearly reports use exact calendar periods and previous ranges',()=>{
+ const q=getReportRange('quarterly',new Date(2027,0,31));assert.deepEqual(day(q.first),[2027,1,1]);assert.deepEqual(day(q.last),[2027,3,31]);assert.deepEqual(day(new Date(q.previous.startDate)),[2026,10,1]);
+ assert.deepEqual(day(moveReportDate('quarterly',new Date(2027,0,31),-1)),[2026,10,1]);
+ const h=getReportRange('halfYearly',new Date(2024,7,31));assert.deepEqual(day(h.first),[2024,7,1]);assert.deepEqual(day(h.last),[2024,12,31]);assert.deepEqual(day(new Date(h.previous.startDate)),[2024,1,1]);
+ assert.deepEqual(day(moveReportDate('halfYearly',new Date(2024,7,31),1)),[2025,1,1]);
+});
