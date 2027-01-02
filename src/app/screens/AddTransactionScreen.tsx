@@ -561,7 +561,7 @@ export function AddTransactionScreen() {
     const user = authAPI.getCurrentUser();
     const isFree = false;
     if (isFree) {
-      toast.error("Custom categories are a Premium feature");
+      toast.error("Custom categories require Pro");
       return;
     }
     setShowNewCatSheet(true);

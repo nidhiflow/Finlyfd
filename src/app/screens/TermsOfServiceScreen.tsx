@@ -27,18 +27,18 @@ export function TermsOfServiceScreen() {
         <p>You can delete your account at any time from Settings. This permanently removes your data and cannot be undone — see our <Link to="/account-deletion" className="text-[#D4A24C] hover:underline">account deletion page</Link> and <Link to="/privacy" className="text-[#D4A24C] hover:underline">Privacy Policy</Link> for exactly what that includes.</p>
       </Section>
 
-      <Section title="Basic and Premium plans">
-        <p><B>Finly Basic</B> is free and includes core expense tracking with some limits (fewer accounts, no AI features, no recurring transactions).</p>
-        <p><B>Finly Premium</B> unlocks the full feature set.</p>
+      <Section title="Free and Pro plans">
+        <p><B>Finly Free</B> is free and includes core expense tracking with some limits (fewer accounts, no AI features, no recurring transactions).</p>
+        <p><B>Finly Pro</B> unlocks the full feature set.</p>
         {PAYMENTS_ENABLED ? (
           <>
-            <p>Premium is purchased as a one-time payment through Razorpay, at the monthly or yearly price shown at checkout. It is not a recurring auto-renewing subscription, and your card is not automatically charged again. Payment is processed entirely by Razorpay; Finly's servers never receive or store your card, UPI, or bank details.</p>
-            <p><B>Refunds:</B> payments are generally non-refundable once Premium access has been granted, except where required by applicable law. If something went wrong with a payment, contact us at the email below.</p>
+            <p>Pro is purchased as a one-time payment through Razorpay, at the annual price shown at checkout. It is not a recurring auto-renewing subscription, and your card is not automatically charged again. Payment is processed entirely by Razorpay; Finly's servers never receive or store your card, UPI, or bank details.</p>
+            <p><B>Refunds:</B> payments are generally non-refundable once Pro access has been granted, except where required by applicable law. If something went wrong with a payment, contact us at the email below.</p>
           </>
         ) : (
-          <p><B>Payments are currently switched off.</B> Free access includes the core tracker. The launch promo unlocks Premium for six months from redemption. Paid pricing and terms will be shown before purchase. Existing ledger history remains accessible.</p>
+          <p><B>Payments are currently switched off.</B> Free access includes the core tracker. The launch promo unlocks Pro for six months from redemption. Annual pricing is ₹999; terms will be shown before purchase. Existing ledger history remains accessible.</p>
         )}
-        <p><B>Promo codes,</B> where offered, may grant Premium access for a limited, stated period. Access reverts to Basic automatically once that period ends.</p>
+        <p><B>Promo codes,</B> where offered, may grant Pro access for a limited, stated period. Access reverts to Free automatically once that period ends.</p>
       </Section>
 
       <Section title="Acceptable use">

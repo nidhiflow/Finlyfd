@@ -1,4 +1,4 @@
-export interface Entitlement {tier:"Free"|"Pro"|"Premium";premium:boolean;expiresAt:string|null;source:string;promoRedeemed:boolean;freeAccountLimit:number;launchMonths:number;launchCodeHint:string;freeFeatures:string[];premiumFeatures:string[]}
+export interface Entitlement {tier:"Free"|"Pro"|"Premium";premium:boolean;isAdmin?:boolean;expiresAt:string|null;source:string;promoRedeemed:boolean;freeAccountLimit:number;launchMonths:number;launchCodeHint:string;freeFeatures:string[];premiumFeatures:string[]}
 import { localAuthService } from "./authLocal";
 // API Configuration — reads from env for production (Render static site)
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.nidhiflow.in";

@@ -18,7 +18,7 @@ export function AboutScreen() {
       </Section>
 
       <Section title="Plans">
-        <p>Finly has a free Basic plan and a paid Premium plan for the full feature set. See <Link to="/pricing" className="text-[#D4A24C] hover:underline">Pricing</Link> for details.</p>
+        <p>Finly has a free Free plan and a paid Pro plan for the full feature set. See <Link to="/pricing" className="text-[#D4A24C] hover:underline">Pricing</Link> for details.</p>
       </Section>
 
       <Section title="Contact">

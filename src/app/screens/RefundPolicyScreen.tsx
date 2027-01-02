@@ -13,25 +13,25 @@ export function RefundPolicyScreen() {
   return (
     <LegalPage title="Refund & Cancellation Policy" icon={<RotateCcw className="w-6 h-6" />} lastUpdated={LAST_UPDATED}>
       <p className="text-ink/70 text-sm leading-relaxed mt-6 mb-8">
-        This policy explains how cancellations and refunds work for Finly Premium. It should be read with our{" "}
+        This policy explains how cancellations and refunds work for Finly Pro. It should be read with our{" "}
         <Link to="/terms" className="text-[#D4A24C] hover:underline">Terms of Service</Link>.
       </p>
 
       {!PAYMENTS_ENABLED && (
         <Section title="Current status">
-          <p><B>Paid plans are not being sold at the moment.</B> The six-month launch offer is free and does not auto-renew. The rules below apply once Premium can be purchased.</p>
+          <p><B>Paid plans are not being sold at the moment.</B> The six-month launch offer is free and does not auto-renew. The rules below apply once Pro can be purchased.</p>
         </Section>
       )}
 
       <Section title="Cancellation">
-        <p>Premium is bought as a <B>one-time payment</B> for a fixed period (monthly or yearly). It does not auto-renew and your payment method is never charged again automatically, so there is no subscription to cancel. Access simply ends when the paid period ends and your account returns to the free Basic plan. Your data is kept.</p>
+        <p>Pro is bought as a <B>one-time payment</B> for a fixed period (yearly). It does not auto-renew and your payment method is never charged again automatically, so there is no subscription to cancel. Access simply ends when the paid period ends and your account returns to the free Free plan. Your data is kept.</p>
         <p>You can delete your account at any time from Settings (see <Link to="/account-deletion" className="text-[#D4A24C] hover:underline">account deletion</Link>).</p>
       </Section>
 
       <Section title="When we refund">
         <p>We refund the full amount in these cases:</p>
         <ul className="list-disc pl-5 space-y-1">
-          <li>You were charged but Premium was not activated on your account.</li>
+          <li>You were charged but Pro was not activated on your account.</li>
           <li>You were charged more than once for the same purchase.</li>
           <li>The payment was made without your authorisation.</li>
         </ul>
@@ -39,7 +39,7 @@ export function RefundPolicyScreen() {
       </Section>
 
       <Section title="When we do not refund">
-        <p>Once Premium access has been granted and works as described, the payment is non-refundable, including for unused time and for changing your mind, except where the law requires otherwise.</p>
+        <p>Once Pro access has been granted and works as described, the payment is non-refundable, including for unused time and for changing your mind, except where the law requires otherwise.</p>
       </Section>
 
       <Section title="How to request a refund">
