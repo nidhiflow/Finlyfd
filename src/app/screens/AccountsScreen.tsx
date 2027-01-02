@@ -331,7 +331,7 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
       else if(l.dueDate&&l.dueDate<l.receivedDate) e.loan="Maturity date cannot precede the loan received date";
       else if(l.mode==="existing"&&(!moneyValid(l.opening,true)||Number(l.opening)>Number(l.principal))) e.loan="Enter outstanding principal between zero and the loan amount";
       else if(l.mode==="existing"&&(!l.startDate||l.startDate<l.receivedDate||l.startDate>loanToday())) e.loan="Choose a tracking date between the received date and today";
-      else if(l.mode==="new"&&!funding.some(a=>a.id===l.fundingId)) e.loan="Choose the bank or cash account receiving the loan";
+      else if(l.mode==="new"&&!funding.some(a=>a.id===l.fundingId)) e.loan="Choose the account receiving the loan";
     }
     if (!newLoan && form.openingBalance && (!Number.isFinite(Number(form.openingBalance)) || !/^-?\d+(\.\d{1,2})?$/.test(form.openingBalance.trim())))
       e.openingBalance = "Enter a valid amount";
@@ -446,7 +446,7 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
                 </div>
                 <label className="block text-sm">Loan type<select className={loanField} value={l.kind} onChange={e=>setLoan("kind",e.target.value)}>{["Gold","Home","Car","Personal","Education","Business","Other"].map(k=><option key={k}>{k}</option>)}</select></label>
                 <label className="block text-sm">Loan account reference (last 4, optional)<input className={loanField} value={l.reference} maxLength={4} onChange={e=>setLoan("reference",e.target.value.replace(/[^a-zA-Z0-9]/g,""))}/></label>
-                {l.mode==="new"?<label className="block text-sm">Receive into account<select aria-required="true" className={loanField} value={l.fundingId} onChange={e=>setLoan("fundingId",e.target.value)}><option value="">Select bank or cash account</option>{funding.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>:<>
+                {l.mode==="new"?<label className="block text-sm">Receive into account<select aria-required="true" className={loanField} value={l.fundingId} onChange={e=>setLoan("fundingId",e.target.value)}><option value="">Select receiving account</option>{funding.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>:<>
                   <label className="block text-sm">Outstanding principal (₹)<input aria-required="true" className={loanField} inputMode="decimal" value={l.opening} onChange={e=>setLoan("opening",e.target.value)}/></label>
                   <div className="block text-sm"><label htmlFor="loan-tracking-date">Tracking start date</label><DateField id="loan-tracking-date" label="Tracking start date" className={loanField} min={l.receivedDate} max={loanToday()} value={l.startDate} onChange={value=>setLoan("startDate",value)}/></div>
                 </>}
