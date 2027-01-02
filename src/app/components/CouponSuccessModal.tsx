@@ -91,18 +91,18 @@ export function CouponSuccessModal({
           {/* Badge */}
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D4A24C]/15 border border-[#D4A24C]/40 text-[#D4A24C] text-[11px] font-bold uppercase tracking-wider mb-3">
             <Zap className="w-3 h-3 fill-current" />
-            <span>06 Months Premium Granted</span>
+            <span>06 Months Pro Granted</span>
           </div>
 
           {/* Main Headline */}
           <h2 className="text-2xl font-bold text-ink mb-2">
-            Finly Premium Unlocked!
+            Finly Pro Unlocked!
           </h2>
 
           {/* Selected Quote Card */}
           <div className="my-4 p-4 rounded-2xl bg-gradient-to-br from-[#D4A24C]/10 via-[var(--bg-deep)] to-[#6FBE9B]/10 border border-[#D4A24C]/30 text-left relative">
             <div className="text-xs text-ink/90 font-medium leading-relaxed">
-              🎉 <strong>Congratulations!</strong> You&apos;ve unlocked <strong>6 Months of Finly Premium for Free!</strong> Enjoy full access to AI Agent, Budgets, Recurring Transactions &amp; Scan Receipt.
+              🎉 <strong>Congratulations!</strong> You&apos;ve unlocked <strong>6 Months of Finly Pro for Free!</strong> Enjoy full access to AI Agent, Budgets, Recurring Transactions &amp; Scan Receipt.
             </div>
             <div className="mt-2.5 pt-2 border-t border-ink/10 flex items-center justify-between text-[11px] text-ink/60">
               <span>Promo Code: <strong className="text-[#D4A24C] font-mono">{couponCode}</strong></span>
@@ -113,7 +113,7 @@ export function CouponSuccessModal({
           {/* Unlocked Features List */}
           <div className="space-y-2 text-left mb-6">
             <p className="text-[11px] font-semibold text-ink/50 uppercase tracking-wider px-1">
-              Included Premium Benefits:
+              Included Pro Benefits:
             </p>
             <div className="grid grid-cols-2 gap-2">
               {features.map((f, i) => (

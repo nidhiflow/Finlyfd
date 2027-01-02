@@ -46,7 +46,7 @@ export function SignupScreen() {
       if (response.token && response.user) {
         localAuthService.saveSessionEmail(response.user.email);
         localAuthService.updateLastActivity();
-        navigate("/quick-auth-setup");
+        navigate(response.user.isAdmin ? "/dashboard/admin" : "/quick-auth-setup");
       }
     } catch (err: any) {
       setError(err.message || "Google sign-in failed. Please try again.");
@@ -94,7 +94,7 @@ export function SignupScreen() {
       if (response.token && response.user) {
         localAuthService.saveSessionEmail(response.user.email);
         localAuthService.updateLastActivity();
-        navigate("/quick-auth-setup");
+        navigate(response.user.isAdmin ? "/dashboard/admin" : "/quick-auth-setup");
         return;
       }
 
@@ -118,9 +118,9 @@ export function SignupScreen() {
     setLoading(true);
 
     try {
-      await authAPI.verifySignupOTP({ email, otp: otpCode });
+      const response=await authAPI.verifySignupOTP({ email, otp: otpCode });
       localAuthService.updateLastActivity();
-      navigate("/quick-auth-setup");   // ← go to quick-auth setup instead of dashboard
+      navigate(response.user.isAdmin ? "/dashboard/admin" : "/quick-auth-setup");
     } catch (err: any) {
       setError(err.message || "Invalid OTP. Please try again.");
     } finally {

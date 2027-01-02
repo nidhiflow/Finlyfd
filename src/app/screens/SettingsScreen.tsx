@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { PAYMENTS_ENABLED } from "../services/features";
+import { useAccess } from "../context/AccessContext";
 import { motion } from "motion/react";
 import { useNavigate } from "react-router";
 import { User, Moon, Sun, DollarSign, Calendar as CalendarIcon, Download, Shield, Cloud, Key, LogOut, Trash2, ChevronRight, Crown, Camera, RefreshCw, Tag } from "lucide-react";
@@ -13,6 +13,7 @@ import { DateRangePicker } from "../components/DateRangePicker";
 
 export function SettingsScreen() {
   const navigate = useNavigate();
+  const {access,premium}=useAccess();
   const [darkMode, setDarkMode] = useState(() => {
     const saved = localStorage.getItem("finly-theme");
     return saved !== "light"; // default to dark
@@ -408,9 +409,9 @@ export function SettingsScreen() {
       title: "Profile",
       items: [
         { icon: User, label: "Edit Profile", value: currentUser?.name || "User", action: handleOpenProfileModal },
-        { icon: Crown, label: "Your Plan", value: currentUser?.subscription_tier || "Free", action: () => navigate("/dashboard/subscriptions") },
+        { icon: Crown, label: "Your Plan", value: premium ? "Pro" : "Free", action: () => navigate("/dashboard/subscriptions") },
         { icon: Shield, label: "Help & support", value: null, action: () => navigate("/dashboard/support") },
-        ...(currentUser?.isAdmin ? [
+        ...(access?.isAdmin ? [
           { icon: Shield, label: "Admin Dashboard", value: null, action: () => navigate("/dashboard/admin") }
         ] : []),
       ],
