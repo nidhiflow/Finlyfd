@@ -35,6 +35,8 @@ test('dashboard review actually calls in-place API once, preserves expense and r
   btn(view,' Link repayment').props.onClick();
   view=render(props);assert.equal(btn(view,'Confirm repayment link').props.disabled,true);
   flatten(view).find(e=>e.type==='select').props.onChange({target:{value:'home'}});
+  view=render(props);assert.equal(btn(view,'Confirm repayment link').props.disabled,true);
+  flatten(view).find(e=>e.type==='select'&&e.props['aria-label']==='Payment type').props.onChange({target:{value:'prepayment'}});
   view=render(props);const confirm=btn(view,'Confirm repayment link');assert.equal(confirm.props.disabled,false);
   const first=confirm.props.onClick();await confirm.props.onClick();assert.equal(calls.length,1);
   assert.equal(calls[0].id,'home');assert.equal(calls[0].payload.principal,200000);assert.equal(calls[0].payload.transactionId,expense.id);

@@ -1,3 +1,4 @@
+import {splitPayment,paymentKinds,type PaymentKind} from "../services/loanPayment";
 import { CalendarGrid, CalendarSheet, calendarPrimary, calendarSecondary } from "../components/CalendarPicker";
 import { dateLabel } from "../services/calendarDates";
 import {suggestsLoanRepayment,UNLINKED_LOAN_EXPENSE,repaymentSplit,indianDay} from "../services/loanExpense";
@@ -439,6 +440,8 @@ export function AddTransactionScreen() {
   const [manualLoanLink,setManualLoanLink]=useState(false);
   const [loanSelection,setLoanSelection]=useState("");
   const [loanInterest,setLoanInterest]=useState("");
+  const [loanKind,setLoanKind]=useState<PaymentKind|"">("");
+  const [loanFees,setLoanFees]=useState("");
   const [originalExpense,setOriginalExpense]=useState<any>(null);
   const refreshLoans=()=>{setLoanLoad("loading");loansAPI.getAll().then(rows=>{setLoans(rows);setLoanLoad("ready");}).catch(()=>setLoanLoad("error"));};
   useEffect(()=>{refreshLoans();},[]);
@@ -580,7 +583,7 @@ export function AddTransactionScreen() {
   const showLoanLink=txType==="expense"&&!originalExpense?.loan_event&&(loanCategory||manualLoanLink);
   const availableLoans=loans.filter(l=>l.status!=="closed");
   const linkedLoan=showLoanLink?availableLoans.find(l=>l.id===loanSelection):undefined;
-  const split=linkedLoan?repaymentSplit(amount,loanInterest,linkedLoan.outstanding):null;
+  const split=linkedLoan?splitPayment(amount,loanInterest,loanFees,linkedLoan.outstanding,loanKind):null;
   const moneyLabel=(n:number)=>"₹"+n.toLocaleString("en-IN",{maximumFractionDigits:2});
   const unchangedExpense=()=>originalExpense&&originalExpense.type==="expense"&&
     Number(originalExpense.amount)===Number(amount)&&originalExpense.account_id===accId&&
@@ -631,7 +634,7 @@ export function AddTransactionScreen() {
     return `${day} ${month} ${year}, ${hours}:${minutesStr} ${ampm}`;
   };
 
-  const resetCat = () => { setLoanSelection("");setLoanInterest("");setCatId(null); setSubId(null); setErrors(e=>({...e,cat:undefined!,sub:undefined!})); };
+  const resetCat = () => { setLoanSelection("");setLoanInterest("");setLoanKind("");setLoanFees("");setCatId(null); setSubId(null); setErrors(e=>({...e,cat:undefined!,sub:undefined!})); };
 
   // ── Switch transaction type & reset category selection ──
   // When switching types, clear category/subcategory to prevent type mismatch
@@ -731,8 +734,8 @@ export function AddTransactionScreen() {
       };
 
       if(linkedLoan&&split){
-        if(id)await loansAPI.linkExpense(linkedLoan.id,{transactionId:id,expected:originalExpense,principal:split.principal,interest:split.interest});
-        else await loansAPI.repay(linkedLoan.id,{request_id:requestId,principal:split.principal,interest:split.interest,date:indianDay(date),transaction_date:date.toISOString(),fundingId:accId,payment_method:paymentMethod||null,note:note||null,category_id:catId,subcategory_id:subId});
+        if(id)await loansAPI.linkExpense(linkedLoan.id,{transactionId:id,expected:originalExpense,principal:split.principal,interest:split.interest,fees:split.fees,kind:loanKind});
+        else await loansAPI.repay(linkedLoan.id,{request_id:requestId,principal:split.principal,interest:split.interest,fees:split.fees,kind:loanKind,date:indianDay(date),transaction_date:date.toISOString(),fundingId:accId,payment_method:paymentMethod||null,note:note||null,category_id:catId,subcategory_id:subId});
       } else if(receiptLines.length){
         await transactionsAPI.createBatch(receiptRequest,receiptLines.map(line=>({...payload,amount:Number(line.amount),category_id:line.categoryId,subcategoryId:line.subId||null,note:[note,line.label].filter(Boolean).join(" · "),is_recurring:false,repeat_frequency:null})));
       } else if (id) {
@@ -1007,7 +1010,7 @@ export function AddTransactionScreen() {
         {txType !== "transfer" && <div className="mx-3 mb-1.5 min-w-0">
           <TransactionCategoryPicker key={txType} categories={cats} categoryId={catId} subId={subId}
             pinnedIds={pinnedIds} accent={typeAccent}
-            onCategory={next=>{if(next!==catId){setLoanSelection("");setLoanInterest("");}const selection=categorySelection(catId,subId,next);setCatId(selection.categoryId);setSubId(selection.subId);setErrors(e=>({...e,cat:undefined!,sub:undefined!}));}}
+            onCategory={next=>{if(next!==catId){setLoanSelection("");setLoanInterest("");setLoanKind("");setLoanFees("");}const selection=categorySelection(catId,subId,next);setCatId(selection.categoryId);setSubId(selection.subId);setErrors(e=>({...e,cat:undefined!,sub:undefined!}));}}
             onSubcategory={next=>{setSubId(next);setErrors(e=>({...e,sub:undefined!}));}}
             onClear={resetCat} onNewCategory={handleNewCategoryClick} onPin={togglePin}
             onNewSubcategory={(parent,sub)=>{const newId=addSubcategory(parent,sub);setSubId(newId);setErrors(e=>({...e,sub:undefined!}));toast.success("Subcategory added");}}/>
@@ -1017,21 +1020,21 @@ export function AddTransactionScreen() {
 
         {showLoanLink&&<section className="mx-3 mb-2 rounded-xl bg-[var(--surface)] border border-[var(--divider)] p-2 space-y-2 text-[var(--ink)]">
           <label htmlFor="repayment-loan" className="block text-xs font-semibold">Pay towards loan</label>
-          <select id="repayment-loan" value={loanSelection} onChange={e=>{setLoanSelection(e.target.value);setLoanInterest("");setErrors(prev=>({...prev,loan:""}));}} className="w-full rounded-lg bg-[var(--bg-deep)] text-[var(--ink)] border border-[var(--divider)] min-h-10 px-2 text-sm">
+          <select id="repayment-loan" value={loanSelection} onChange={e=>{setLoanSelection(e.target.value);setLoanInterest("");setLoanKind("");setLoanFees("");setErrors(prev=>({...prev,loan:""}));}} className="w-full rounded-lg bg-[var(--bg-deep)] text-[var(--ink)] border border-[var(--divider)] min-h-10 px-2 text-sm">
             <option value="">{loanLoad==="loading"?"Loading loans…":"Choose loan account"}</option>
             {availableLoans.map(l=><option key={l.id} value={l.id}>{l.name} · {moneyLabel(l.outstanding)}</option>)}
             <option value={UNLINKED_LOAN_EXPENSE}>Ordinary expense (not a tracked loan)</option>
           </select>
           {loanLoad==="error"&&<button type="button" className="text-xs text-[var(--gold)]" onClick={refreshLoans}>Couldn't load loans. Retry</button>}
           {loanLoad==="ready"&&!availableLoans.length&&<p className="text-xs text-[var(--ink-muted)]">No open tracked loans. Add one in Accounts, or choose ordinary expense.</p>}
-          {linkedLoan&&<><div className="grid grid-cols-2 gap-2 items-center">
-            <label className="text-xs text-[var(--ink-muted)]">Interest included (₹)
+          {linkedLoan&&<><label className="block text-xs">Payment type<select className="w-full rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)] p-2" value={loanKind} onChange={e=>{setLoanKind(e.target.value as PaymentKind);setLoanInterest("");setLoanFees("");}}><option value="">Choose type</option>{paymentKinds.filter(k=>k.id!=="settlement").map(k=><option key={k.id} value={k.id}>{k.label}</option>)}</select></label><div className="grid grid-cols-2 gap-2 items-center">
+            {(loanKind==="emi"||loanKind==="manual")?<label className="text-xs text-[var(--ink-muted)]">Actual interest (₹)
               <input type="text" inputMode="decimal" value={loanInterest} placeholder="0" onChange={e=>setLoanInterest(e.target.value)} className="block w-full mt-1 rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)] p-2 text-sm text-[var(--ink)]"/>
-            </label>
+            </label>:<span className="text-xs text-[var(--ink-muted)]">{loanKind==="prepayment"?"Principal only":loanKind==="interest_only"?"Interest only":""}</span>}
             <div className="text-xs text-[var(--ink-muted)]">Principal repayment <span className="block font-semibold text-[var(--ink)] tabular-nums mt-1">{split&&!split.error?moneyLabel(split.principal):"—"}</span>
               {split&&!split.error&&<span className="block">Remaining {moneyLabel(linkedLoan.outstanding-split.principal)}</span>}
             </div>
-          </div><p className="text-[11px] text-[var(--ink-muted)]">{id?"Links this existing expense. No additional bank debit.":"One payment updates both expense and loan balance."}</p></>}
+          </div>{loanKind&&loanKind!=="fees"&&<label className="text-xs block">Fees (₹, optional)<input inputMode="decimal" value={loanFees} onChange={e=>setLoanFees(e.target.value)} placeholder="0" className="w-full rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)] p-2"/></label>}<p className="text-[11px] text-[var(--ink-muted)]">{id?"Links this existing expense. No additional bank debit.":"One payment updates both expense and loan balance."}</p></>}
           {errors.loan&&<p role="alert" className="text-xs text-[var(--expense)]">{errors.loan}</p>}
         </section>}
 
@@ -1150,7 +1153,7 @@ export function AddTransactionScreen() {
           <span className="flex items-center gap-2"><Repeat className="w-4 h-4"/>Recurring transaction</span>
           <span>{recurring?"On":"Off"}</span>
         </button>
-        <div className="flex gap-2 mx-3 mb-2"><button className="flex-1 min-h-10 rounded-xl border border-[var(--divider)] text-ink text-xs" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options"}</button>{!id&&txType==="income"&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"create"}})}>Loan proceeds</button>}{txType==="expense"&&!loanCategory&&!originalExpense?.loan_event&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" aria-pressed={manualLoanLink} onClick={()=>{setManualLoanLink(v=>!v);setLoanSelection("");setLoanInterest("");}}>{manualLoanLink?"Hide loan link":"Loan repayment"}</button>}</div>
+        <div className="flex gap-2 mx-3 mb-2"><button className="flex-1 min-h-10 rounded-xl border border-[var(--divider)] text-ink text-xs" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Hide optional fields":"More options"}</button>{!id&&txType==="income"&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" onClick={()=>navigate("/dashboard/accounts",{state:{loanAction:"create"}})}>Loan proceeds</button>}{txType==="expense"&&!loanCategory&&!originalExpense?.loan_event&&<button type="button" className="shrink-0 px-2 rounded-xl border border-[var(--divider)] min-h-10 text-xs text-[var(--gold)]" aria-pressed={manualLoanLink} onClick={()=>{setManualLoanLink(v=>!v);setLoanSelection("");setLoanInterest("");setLoanKind("");setLoanFees("");}}>{manualLoanLink?"Hide loan link":"Loan repayment"}</button>}</div>
         {/* ── Compact Action Row (Attachments, Recurring, AI) ── */}
         {(advanced||recurring)&&<div className="flex gap-2.5 mx-4 mb-4 mt-2">
            {/* Scan AI (Primary secondary action) */}

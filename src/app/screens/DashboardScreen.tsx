@@ -1,3 +1,4 @@
+import {financialTip} from "../services/financialTip";
 import { FinlySkeleton, LoadingRows } from "../components/FinlySkeleton";
 import { carryForwardAmount } from "../services/carryForward";
 import {cashFlowView,dashboardBalance,loanCashFlowFromEntries,isLedgerInvestment,type CashFlowView} from "../services/cashFlow";
@@ -166,6 +167,7 @@ export function DashboardScreen() {
   const [dismissedAlert, setAlert]  = useState(false);
   
   const [recurringList, setRecurringList] = useState<any[]>([]);
+  const [previousCash,setPreviousCash]=useState<CashFlowView|null>(null);
   const [cashSummary,setCashSummary]=useState<CashFlowView>(()=>cashFlowView({income:0,expense:0,savings:0,invested:0,withdrawn:0}));
   const loanFlow=cashSummary.loans;
   const [stats, setStats] = useState({ income: 0, expense: 0, balance: 0, savings: 0, invested:0,withdrawn:0,legacyAllocated:0 });
@@ -200,7 +202,7 @@ export function DashboardScreen() {
 
   const carryEnabled=Boolean(activeMonthlyBalance?.enabled);
   const carryOpening=carryForwardAmount(activeMonthlyBalance);
-  const visibleBalance=dashboardBalance(cashSummary,carryEnabled,carryOpening);
+  const visibleBalance=carryEnabled&&activeMonthlyBalance?activeMonthlyBalance.displayBalance:cashSummary.balance;
   const summaryUnavailable=isLoading||dashboardError||(dateMode==="month"&&!activeMonthlyBalance)||(dateMode==="custom"&&(!customStart||!customEnd));
   const trackedLoans=accountsList.filter(a=>a.loan_details&&!a.loan_details.closedAt);
   const hasLoans=loanDetails===null?trackedLoans.length>0:loanDetails.some(l=>l.status!=="closed");
@@ -234,17 +236,20 @@ export function DashboardScreen() {
         ? { startDate: toISODate(customStart!), endDate: toISODate(customEnd!) }
         : { month: monthStr };
 
-      const [summaryData, scoreData, accountsData, txData, recurringData, currentLoans] = await Promise.all([
+      const previousMonth=new Date(year,monthIdx-1,1);const previousKey=toISODate(previousMonth).slice(0,7);
+      const [summaryData, scoreData, accountsData, txData, recurringData, currentLoans,previousSummary] = await Promise.all([
         useCustomRange ? statsAPI.getSummary(dateParams) : statsAPI.getMonthlyBalance(monthStr),
         premium?statsAPI.getFinlyScore(dateParams).catch(()=>null):Promise.resolve(null),
         accountsAPI.getAll(),
         transactionsAPI.getAll(dateParams),
         transactionsAPI.getRecurring(),
-        loansAPI.getAll().catch(()=>null)
+        loansAPI.getAll().catch(()=>null),
+        useCustomRange?Promise.resolve(null):statsAPI.getSummary({month:previousKey}).catch(()=>null)
       ]);
 
       if(version!==requestVersion.current||selectionRef.current!==(useCustomRange?"custom":monthStr))return;
       setMonthBalance(useCustomRange?null:summaryData as MonthlyBalance);
+      setPreviousCash(previousSummary?cashFlowView(previousSummary):null);
       setCashSummary(cashFlowView(summaryData,loanCashFlowFromEntries((txData||[]).map((t:any)=>({type:t.type,amount:Number(t.amount),original:t})))));
       setStats({
         income: summaryData?.income || 0,
@@ -362,6 +367,7 @@ export function DashboardScreen() {
             <h1 className="font-fraunces text-[var(--ink)] font-medium" style={{ fontSize: 26 }}>
               {getGreeting()}
             </h1>
+            {!summaryUnavailable&&<p className="text-xs text-[var(--ink-muted)] mt-1 leading-snug">{financialTip(user?.name??"",cashSummary,dateMode==="month"&&selectedMonth<toISODate(new Date()).slice(0,7)?previousCash:null,loanDetails?.find(l=>l.status!=="closed"&&l.outstanding>0)??null,dateMode==="month"?"month":"period")}</p>}
           </div>
           <div className="flex gap-2.5 mt-0.5">
             <motion.button
@@ -448,11 +454,11 @@ export function DashboardScreen() {
           style={{ background: "var(--surface)" }}>
           
           <div className="relative z-10">
-            <p className="text-sm text-[var(--ink-muted)] mb-1">Balance</p>
+            <p className="text-sm text-[var(--ink-muted)] mb-1">{carryEnabled?"Bank & cash (month-end)":"Balance"}</p>
             <p className="font-fraunces text-[var(--ink)] font-medium text-[clamp(28px,8vw,42px)] mb-1 tabular-nums [overflow-wrap:anywhere] leading-tight">
               {isLoading?<FinlySkeleton className="h-10 w-40 max-w-full" label="Loading balance"/>:summaryUnavailable?"—":formatCash(visibleBalance)}
             </p>
-            {carryEnabled&&!summaryUnavailable&&<p className="text-[11px] text-[var(--ink-muted)]">Includes {formatCash(carryOpening)} carried forward</p>}
+            {carryEnabled&&!summaryUnavailable&&<p className="text-[11px] text-[var(--ink-muted)]">Previous bank & cash {formatCash(carryOpening)} · Period cash flow {formatCash(cashSummary.balance)}</p>}
             <div className="grid grid-cols-3 gap-2 sm:gap-4 mt-3 pt-3 border-t border-[var(--divider)]">
               {([
                 ["Income",cashSummary.income,"var(--income)"],
@@ -470,7 +476,7 @@ export function DashboardScreen() {
           </div>
           {loanDetails===null||loanDetails.length===0?<div className="grid grid-cols-2 gap-3 mt-3">
             <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Received this period</p><p className="text-sm font-semibold text-[var(--income)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.proceeds)}</p></div>
-            <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Repaid this period</p><p className="text-sm font-semibold text-[var(--expense)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.principal+loanFlow.interest)}</p></div>
+            <div className="min-w-0"><p className="text-xs text-[var(--ink-muted)]">Repaid this period</p><p className="text-sm font-semibold text-[var(--expense)] tabular-nums [overflow-wrap:anywhere]">{formatCash(loanFlow.principal+loanFlow.interest+(loanFlow.fees??0))}</p></div>
           </div>:null}
           <CurrentLoanBalance loans={loanDetails} fallbackPrincipal={hasLoans?outstandingPrincipal:undefined} entries={periodTransactions}/>
           {loanDetails&&hasLoans&&<LoanRepaymentReview key={user?.id||"current-user"} userId={user?.id||""}

@@ -1,3 +1,4 @@
+import {paymentKindLabel} from "../services/loanPayment";
 import { FinlySkeleton, LoadingRows } from "../components/FinlySkeleton";
 import {ledgerCashFlow,isLedgerInvestment,matchesLedgerType} from '../services/cashFlow';
 import { paymentMethodLabel } from "../services/paymentMethods";
@@ -35,6 +36,18 @@ interface Transaction {
   original?: any;
 }
 
+// Combine display rows only; all period totals continue to use individual ledger events.
+function groupedPayments(rows:Transaction[]):Transaction[]{
+  const result:Transaction[]=[],groups=new Map<string,Transaction>();
+  for(const tx of rows){const key=tx.original?.loan_payment_group;
+    if(!key){result.push(tx);continue;}
+    const saved=groups.get(key);
+    if(saved){saved.amount=Math.round((saved.amount+tx.amount)*100)/100;continue;}
+    const kind=String(tx.original?.title??"").match(/^Loan payment ([a-z_]+):/)?.[1]??"manual";
+    const display={...tx,category:paymentKindLabel(kind),category_id:undefined,subcategory_id:undefined,note:tx.original?.title?.startsWith("Loan payment")?paymentKindLabel(kind):tx.note};
+    groups.set(key,display);result.push(display);
+  }return result;
+}
 type PeriodTab = "Daily" | "Calendar" | "Monthly" | "Total" | "Note";
 
 // ─── Filters ────────────────────────────────────────────────────────────────────
@@ -266,7 +279,7 @@ function ActionSheet({ transaction, onDelete, onEdit, onClose }: {
           </div>
           <p className="font-fraunces font-semibold text-sm tabular-nums" style={{ color: typeColor }}>₹{formatINR(transaction.amount)}</p>
         </div>
-        {transaction.original?.loan_event?<p className="text-sm text-[var(--ink-muted)]">This is a linked loan entry. View the loan and its history in Accounts.</p>:<div className="space-y-1.5">
+        {transaction.original?.loan_event?<button onClick={onEdit} className="w-full p-3 rounded-xl bg-[var(--surface-raised)] text-[var(--ink)] text-sm">{transaction.original.loan_event==="disbursement"?"View loan details":"Edit loan repayment"}</button>:<div className="space-y-1.5">
           <motion.button whileTap={{ scale: 0.97 }} onClick={onEdit}
             className="w-full flex items-center gap-3 px-4 py-3.5 rounded-[14px] text-sm active:bg-ink/10 transition-colors"
             style={{ background: "var(--surface-raised)", color: "var(--ink)" }}>
@@ -452,7 +465,7 @@ export function TransactionsScreen() {
         amount: parseFloat(t.amount),
         date: localDateKey(t.date || ""),
         dateLabel: new Date(t.date).toLocaleDateString(),
-        category: t.loan_event==="disbursement"?"Loan proceeds":t.loan_event==="principal"?"Loan principal":t.loan_event==="interest"?"Loan interest":t.investment_direction==="in"?"Investment contribution":t.investment_direction==="out"?"Investment withdrawal":localCatName || t.category_name || "Uncategorized",
+        category: t.loan_event==="disbursement"?"Loan proceeds":t.loan_event==="principal"?"Loan principal":t.loan_event==="interest"?"Loan interest":t.loan_event==="fee"?"Loan fees":t.investment_direction==="in"?"Investment contribution":t.investment_direction==="out"?"Investment withdrawal":localCatName || t.category_name || "Uncategorized",
         subcategory: undefined,
         category_id: t.category_id,
         subcategory_id: t.subcategoryId || t.subcategory_id,
@@ -736,7 +749,7 @@ export function TransactionsScreen() {
                       className="overflow-hidden"
                     >
                       <div className="border-l border-[var(--divider)] ml-1 pl-1.5">
-                        {group.transactions.map(tx => (
+                        {groupedPayments(group.transactions).map(tx => (
                           <TransactionRow key={tx.id} transaction={tx} onLongPress={setActionTx} />
                         ))}
                       </div>
@@ -816,7 +829,7 @@ export function TransactionsScreen() {
                 ) : (
                   <div className="space-y-2">
                     <div className="rounded-xl bg-[var(--surface)] p-2"><LedgerMetrics summary={selectedDayData} compact/></div>
-                    {selectedDayData.transactions.map(tx => (
+                    {groupedPayments(selectedDayData.transactions).map(tx => (
                       <TransactionRow key={tx.id} transaction={tx} onLongPress={setActionTx} />
                     ))}
                   </div>
@@ -857,7 +870,7 @@ export function TransactionsScreen() {
                         className="overflow-hidden"
                       >
                         <div className="border-l border-[var(--divider)] ml-1 pl-1.5 mt-1">
-                          {group.transactions.map(tx => (
+                          {groupedPayments(group.transactions).map(tx => (
                             <TransactionRow key={tx.id} transaction={tx} onLongPress={setActionTx} />
                           ))}
                         </div>
@@ -881,7 +894,7 @@ export function TransactionsScreen() {
         {actionTx && !deleteTx && (
           <ActionSheet transaction={actionTx}
             onDelete={() => setDeleteTx(actionTx)}
-            onEdit={() => { setActionTx(null); navigate(`/dashboard/edit-transaction/${actionTx.id}`); }}
+            onEdit={() => { setActionTx(null); if(actionTx.original?.loan_event)navigate("/dashboard/accounts",{state:{loanAction:"repay",loanId:actionTx.original.loan_account_id,loanPaymentRequest:actionTx.original.loan_payment_group}});else navigate(`/dashboard/edit-transaction/${actionTx.id}`); }}
             onClose={() => setActionTx(null)} />
         )}
         {deleteTx && (

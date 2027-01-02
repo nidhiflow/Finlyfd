@@ -17,7 +17,7 @@ export function dashboardLoanRows(loans: TrackedLoan[], entries: LoanPeriodEntry
     const flow = loanCashFlowFromEntries((byLoan.get(loan.id) ?? []).map(t => ({
       type: t.type, amount: Number(t.amount), original: t,
     })));
-    const activity = { proceeds: flow.proceeds, repaid: Math.round((flow.principal + flow.interest) * 100) / 100 };
+    const activity = { proceeds: flow.proceeds, repaid: Math.round((flow.principal + flow.interest + (flow.fees??0)) * 100) / 100 };
     return { loan, activity };
   }).filter(({loan,activity}) => loan.status !== "closed" || activity.proceeds > 0 || activity.repaid > 0);
 }
