@@ -11,11 +11,11 @@ import { toast } from "sonner";
 import { statsAPI, settingsAPI } from "../services/api";
 import { DateRangePicker } from "../components/DateRangePicker";
 import { useCategoryContext } from "../context/CategoryContext";
-import { exportReportPDF } from "../utils/pdf";
-import { getReportRange, moveReportDate } from "../utils/reportPeriods";
+import { ReportDownloadDialog } from "../components/ReportDownloadDialog";
+import { getReportRange, moveReportDate, localDateKey, parseLocalDateKey } from "../utils/reportPeriods";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
-type PeriodType = "daily" | "weekly" | "monthly" | "annual" | "custom";
+type PeriodType = import("../utils/reportPeriods").ReportPeriod;
 type ChartType  = "expense" | "income";
 
 interface SubData {
@@ -43,7 +43,9 @@ const PERIOD_OPTIONS: {id: PeriodType; label: string; icon: ComponentType<any>}[
   {id:"daily",   label:"Daily",         icon: Calendar},
   {id:"weekly",  label:"Weekly",        icon: BarChart2},
   {id:"monthly", label:"Monthly",       icon: CalendarDays},
-  {id:"annual",  label:"Annually",      icon: TrendingUp},
+  {id:"quarterly", label:"Quarterly", icon: CalendarDays},
+  {id:"halfYearly", label:"Half-yearly", icon: CalendarDays},
+  {id:"annual",  label:"Yearly",      icon: TrendingUp},
   {id:"custom",  label:"Custom Period", icon: CalendarClock},
 ];
 
@@ -467,7 +469,7 @@ export function ReportsScreen() {
   const { categories } = useCategoryContext();
   const [chartType, setChartType] = useState<ChartType>("expense");
   const [period, setPeriod]       = useState<PeriodType>("monthly");
-  const [anchor, setAnchor] = useState(() => new Date());
+  const [anchor, setAnchor] = useState(() => parseLocalDateKey(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())));
   const [weekStart,setWeekStart] = useState(0);
   useEffect(() => { settingsAPI.getAll().then(data => { const day=Number(data?.startDayOfWeek); if ([0,1,6].includes(day)) setWeekStart(day); }).catch(()=>{}); }, []);
   const month = anchor.getMonth(), year = anchor.getFullYear();
@@ -485,11 +487,12 @@ export function ReportsScreen() {
   const [customStart, setCustomStart] = useState<Date | null>(null);
   const [customEnd, setCustomEnd] = useState<Date | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showReportDownload,setShowReportDownload]=useState(false);
 
   // Each range uses its exact inclusive start/end and an equivalent previous period.
   const range = getReportRange(period, anchor, customStart, customEnd, weekStart);
-  const startDate = range?.current.startDate, endDate = range?.current.endDate;
-  const prevStart = range?.previous.startDate, prevEnd = range?.previous.endDate;
+  const startDate = range&&localDateKey(range.first), endDate = range&&localDateKey(range.last);
+  const prevStart = range&&localDateKey(new Date(range.previous.startDate)), prevEnd = range&&localDateKey(new Date(range.previous.endDate));
   useEffect(() => {
     let current = true;
     if (!startDate || !endDate || !prevStart || !prevEnd) {
@@ -584,23 +587,10 @@ export function ReportsScreen() {
   // Empty state (future: no data)
   const isEmpty = isLoading || displayData.length === 0;
 
-  const handleExportPDF = () => {
-    try {
-      exportReportPDF({
-        periodLabel,
-        chartType,
-        totalIncome,
-        totalExpense,
-        categories: mainData.map(c => ({ name: c.name, amount: c.amount, percentage: c.percentage })),
-      });
-      toast.success("PDF exported successfully");
-    } catch (e) {
-      toast.error("Failed to export PDF");
-    }
-  };
 
   return (
     <>
+    {showReportDownload&&range&&<ReportDownloadDialog initialRange={{start:range.first,end:range.last}} onClose={()=>setShowReportDownload(false)}/>}
     <div className="relative pb-32"
       style={{ background: "var(--bg-deep)", minHeight: "calc(100vh - 56px)" }}>
 
@@ -636,9 +626,9 @@ export function ReportsScreen() {
             setPeriod(p); setSelectedSeg(null); setDrillCat(null);
             if (p === "custom") setShowDatePicker(true);
           }} />
-          {hasTransactions && (
-            <motion.button whileTap={{ scale: 0.88 }} onClick={handleExportPDF}
-              title="Download PDF report"
+          {range && (
+            <motion.button whileTap={{ scale: 0.88 }} onClick={()=>setShowReportDownload(true)}
+              aria-label="Download report" title="Download report"
               className="w-8 h-8 rounded-xl flex items-center justify-center"
               style={{ background: "var(--divider)", border: "1px solid var(--divider)" }}>
               <Download className="w-4 h-4 text-ink/55" />

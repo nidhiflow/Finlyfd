@@ -603,12 +603,17 @@ export const statsAPI = {
 };
 
 // ─── SETTINGS API ─────────────────────────────────────────────────────────────
+export interface FinancialReport {startDate:string;endDate:string;currency:string;timeZone:string;summary:{income:number;expense:number;investment:number;balance:number;loans:{proceeds:number;principal:number;interest:number}};rows:{date:string;type:string;group:string;category:string;subcategory:string;account:string;destination:string;method:string;note:string;amount:number}[];breakdown:{group:string;category:string;subcategory:string;amount:number}[]}
+export type BackupFrequency="daily"|"weekly"|"monthly"|"off";
+export interface DriveBackupStatus {configured:boolean;connected:boolean;automaticAvailable:boolean;frequency:BackupFrequency;state:{status?:string;lastSuccess?:string;lastAttempt?:string;error?:string}}
 export const settingsAPI = {
+  report: (startDate:string,endDate:string) => apiCall<FinancialReport>("/api/settings/report?"+new URLSearchParams({startDate,endDate}),{method:"GET"}),
+  reportExcel: (startDate:string,endDate:string) => apiCall<{filename:string;base64:string}>("/api/settings/report?"+new URLSearchParams({startDate,endDate,format:"xlsx"}),{method:"GET"}),
   backup: async () => apiCall<any>("/api/settings/backup", { method: "GET" }),
   getAll: async () => apiCall<any>("/api/settings", { method: "GET" }),
   update: async (data: any) => apiCall<any>("/api/settings", { method: "POST", body: JSON.stringify(data) }),
-  previewRestore: async (backup:any,legacyMode?:string) => apiCall<any>("/api/settings/restore/preview",{method:"POST",body:JSON.stringify({backup,legacyMode})}),
-  restore: async (backup: any,legacyMode?:string) => apiCall<any>("/api/settings/restore", { method: "POST", body: JSON.stringify({backup,legacyMode}) }),
+  previewRestore: async (backup:any,legacyMode?:string,recoverIntoNewAccount=false) => apiCall<any>("/api/settings/restore/preview",{method:"POST",body:JSON.stringify({backup,legacyMode,recoverIntoNewAccount})}),
+  restore: async (backup: any,legacyMode?:string,recoverIntoNewAccount=false) => apiCall<any>("/api/settings/restore", { method: "POST", body: JSON.stringify({backup,legacyMode,recoverIntoNewAccount}) }),
 };
 
 export const passkeyAPI = {
@@ -656,7 +661,8 @@ export const adminAPI = {
 
 // ─── AUTOMATIC GOOGLE DRIVE BACKUP API ────────────────────────────────────────
 export const autoBackupAPI = {
-  getStatus: async () => apiCall<{ configured:boolean; connected: boolean }>("/api/backup/google/status", { method: "GET" }),
+  schedule: (frequency:BackupFrequency) => apiCall<{frequency:BackupFrequency}>("/api/backup/google/schedule",{method:"PUT",body:JSON.stringify({frequency})}),
+  getStatus: async () => apiCall<DriveBackupStatus>("/api/backup/google/status", { method: "GET" }),
   disconnect: async () => apiCall<{ message: string }>("/api/backup/google/disconnect", { method: "POST" }),
   runNow: async () => apiCall<{ message: string }>("/api/backup/google/run-now", { method: "POST" }),
   connect: () => apiCall<{url:string}>("/api/backup/google/connect",{method:"POST"}),

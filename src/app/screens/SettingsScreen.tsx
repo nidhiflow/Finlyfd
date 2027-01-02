@@ -4,11 +4,12 @@ import { motion } from "motion/react";
 import { useNavigate } from "react-router";
 import { User, Moon, Sun, DollarSign, Calendar as CalendarIcon, Download, Shield, Cloud, Key, LogOut, Trash2, ChevronRight, Crown, Camera, RefreshCw, Tag } from "lucide-react";
 import { toast } from "sonner";
-import { authAPI, transactionsAPI, accountsAPI, categoriesAPI, budgetsAPI, savingsGoalsAPI, settingsAPI, autoBackupAPI, couponsAPI } from "../services/api";
+import { authAPI, transactionsAPI, accountsAPI, categoriesAPI, budgetsAPI, savingsGoalsAPI, settingsAPI, autoBackupAPI, couponsAPI, type BackupFrequency, type DriveBackupStatus } from "../services/api";
 import { localAuthService } from "../services/authLocal";
 import { exportTransactionsPDF } from "../utils/pdf";
 import { CouponSuccessModal } from "../components/CouponSuccessModal";
 import { LegalLinks } from "../components/LegalLinks";
+import { ReportDownloadDialog } from "../components/ReportDownloadDialog";
 import { DateRangePicker } from "../components/DateRangePicker";
 
 export function SettingsScreen() {
@@ -25,6 +26,7 @@ export function SettingsScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
   const [showExportRange, setShowExportRange] = useState(false);
+  const [showReportDownload,setShowReportDownload]=useState(false);
   const [weekStart, setWeekStart] = useState("Sunday");
   const [dashboardRefresh, setDashboardRefresh] = useState(() => {
     const saved = localStorage.getItem("finly-dashboard-refresh");
@@ -62,23 +64,33 @@ export function SettingsScreen() {
   // Automatic (server-side, daily) Google Drive backup state
   const [isAutoBackupConnected, setIsAutoBackupConnected] = useState(false);
   const [isAutoBackupLoading, setIsAutoBackupLoading] = useState(false);
+  const [driveStatus,setDriveStatus]=useState<DriveBackupStatus|null>(null);
+  const refreshDriveStatus=async()=>{
+    try{const res=await autoBackupAPI.getStatus();setDriveStatus(res);setIsAutoBackupConnected(!!res.connected);setIsGDriveConnected(!!res.connected);setDriveConfigured(!!res.configured);}catch{}
+  };
+  const saveSchedule=async(frequency:BackupFrequency)=>{
+    setIsAutoBackupLoading(true);
+    try{await autoBackupAPI.schedule(frequency);await refreshDriveStatus();toast.success(frequency==="off"?"Scheduled backups paused":"Backup schedule saved");}
+    catch(e:any){toast.error(e?.message||"Unable to save schedule");}finally{setIsAutoBackupLoading(false);}
+  };
 
   useEffect(() => {
     settingsAPI.getAll().then(data => {
       const day = Number(data?.startDayOfWeek);
       if ([0,1,6].includes(day)) setWeekStart(day === 1 ? "Monday" : day === 6 ? "Saturday" : "Sunday");
     }).catch(() => {});
-    autoBackupAPI.getStatus().then(res => {setIsAutoBackupConnected(!!res.connected);setIsGDriveConnected(!!res.connected);setDriveConfigured(!!res.configured);}).catch(() => {});
+    void refreshDriveStatus();
     localStorage.removeItem("google_access_token");
 
     // Handle the redirect back from Google's consent screen (?gdrive=connected|error)
     const params = new URLSearchParams(window.location.search);
     const gdrive = params.get("gdrive");
     if (gdrive === "connected") {
-      toast.success("Automatic daily backup to Google Drive enabled!");
+      toast.success("Google Drive connected. Choose your backup schedule.");
+      setShowGDriveModal(true);void fetchBackups();
       setIsAutoBackupConnected(true); setIsGDriveConnected(true);
     } else if (gdrive === "error") {
-      toast.error("Failed to connect Google Drive for automatic backup. Please try again.");
+      toast.error("Google Drive connection failed. Please try again.");
     }
     if (gdrive) {
       window.history.replaceState({}, "", window.location.pathname);
@@ -95,7 +107,7 @@ export function SettingsScreen() {
       setIsAutoBackupLoading(true);
       await autoBackupAPI.disconnect();
       setIsAutoBackupConnected(false);setIsGDriveConnected(false);setBackupFiles([]);
-      toast.success("Automatic daily backup disabled");
+      toast.success("Google Drive disconnected");await refreshDriveStatus();
     } catch (e: any) {
       toast.error(e?.message || "Failed to disconnect");
     } finally {
@@ -107,7 +119,7 @@ export function SettingsScreen() {
     try {
       setIsAutoBackupLoading(true);
       await autoBackupAPI.runNow();
-      toast.success("Backup uploaded to Google Drive");
+      toast.success("Backup uploaded to Google Drive");await refreshDriveStatus();
     } catch (e: any) {
       toast.error(e?.message || "Backup failed");
     } finally {
@@ -123,7 +135,7 @@ export function SettingsScreen() {
   const handleConnectGDrive=handleConnectAutoBackup;
   const handleDisconnectGDrive=handleDisconnectAutoBackup;
   const handleBackupNow=async()=>{
-    try{setIsBackingUp(true);await autoBackupAPI.runNow();toast.success("Backup uploaded to Google Drive");await fetchBackups();}
+    try{setIsBackingUp(true);await autoBackupAPI.runNow();toast.success("Backup uploaded to Google Drive");await refreshDriveStatus();await fetchBackups();}
     catch(e:any){toast.error(e?.message||"Backup failed");}finally{setIsBackingUp(false);}
   };
 
@@ -153,10 +165,12 @@ export function SettingsScreen() {
       if(mode!=="opening"&&mode!=="computed"){toast.info("Restore cancelled");return false;}
       legacyMode=mode;
     }
-    const {summary,warnings}=await settingsAPI.previewRestore(backupData,legacyMode);
+    const recover=Boolean(backupData?.owner_id&&backupData.owner_id!==authAPI.getCurrentUser()?.id);
+    if(recover&&!window.confirm("Recover records from a previous Finly account into this verified, empty account? Only use a backup you own. Your previous login and subscription will not be transferred."))return false;
+    const {summary,warnings}=await settingsAPI.previewRestore(backupData,legacyMode,recover);
     const message=[`Backup version: ${summary.version}`,`Accounts: ${summary.accounts} | Transactions: ${summary.transactions} | Budgets: ${summary.budgets} | Goals: ${summary.goals}`,`Opening balance total: ₹${Number(summary.openingBalanceTotal).toLocaleString("en-IN")}`,...(warnings||[]),"Restoring replaces current financial records. Download a current backup first. Proceed?"].join("\n\n");
     if(!window.confirm(message))return false;
-    await settingsAPI.restore(backupData,legacyMode);return true;
+    await settingsAPI.restore(backupData,legacyMode,recover);return true;
   };
   const handleLocalRestoreFile=async(e:React.ChangeEvent<HTMLInputElement>)=>{
     const file=e.target.files?.[0];e.target.value="";if(!file)return;
@@ -429,28 +443,13 @@ export function SettingsScreen() {
       title: "Data & Export",
       items: [
         { icon: Download, label: "Export CSV", value: null, action: () => { void handleExportCSV(); } },
-        { icon: Download, label: "Export PDF", value: null, action: handleExportPDF },
+        { icon: Download, label: "Download report (PDF / Excel)", value: null, action: () => setShowReportDownload(true) },
       ],
     },
     {
       title: "Backup & Sync",
       items: [
-        {
-          icon: Cloud,
-          label: "Automatic Daily Backup",
-          value: isAutoBackupConnected ? "Connected" : "Not Connected",
-          action: () => {
-            if (isAutoBackupLoading) return;
-            if (isAutoBackupConnected) {
-              if (window.confirm("Disable automatic daily backup to Google Drive?")) handleDisconnectAutoBackup();
-            } else {
-              handleConnectAutoBackup();
-            }
-          },
-        },
-        ...(isAutoBackupConnected ? [
-          { icon: RefreshCw, label: "Run Backup Now", value: null, action: handleRunAutoBackupNow },
-        ] : []),
+        { icon: Cloud, label: "Google Drive backup", value: isGDriveConnected ? (driveStatus?.frequency==="off"?"Paused":driveStatus?.frequency||"Daily") : "Not connected", action: handleOpenGDriveModal },
         { icon: Download, label: "Local Backup", value: null, action: handleLocalBackupDownload },
         { icon: Download, label: "Restore from Backup", value: null, action: () => document.getElementById("local-restore-upload")?.click() },
       ],
@@ -466,6 +465,7 @@ export function SettingsScreen() {
 
   return (
     <div className="px-5 py-6 space-y-6">
+      {showReportDownload&&<ReportDownloadDialog onClose={()=>setShowReportDownload(false)}/>}
       {/* Hidden input for local JSON backup restore (disaster recovery into a new account) */}
       <input
         id="local-restore-upload"
@@ -898,7 +898,7 @@ export function SettingsScreen() {
       {showGDriveModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-5">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowGDriveModal(false)} />
-          <div className="relative max-w-md w-full bg-[var(--surface)] rounded-2xl p-6 border border-[var(--divider)] shadow-2xl">
+          <div className="relative max-w-md w-full max-h-[90dvh] overflow-y-auto bg-[var(--surface)] rounded-2xl p-6 border border-[var(--divider)] shadow-2xl">
             <h2 className="text-xl font-bold text-ink mb-4 flex items-center gap-2">
               <Cloud className="w-5 h-5 text-[#4285F4]" />
               <span>Google Drive Backup</span>
@@ -907,7 +907,7 @@ export function SettingsScreen() {
             {!isGDriveConnected ? (
               <div className="space-y-4">
                 <p className="text-sm text-ink/60 leading-relaxed">
-                  Backup your transactions, accounts, and budgets securely to your personal Google Drive account.
+                  Connect your personal Google Drive with separate permission. Pro includes automatic backups; all users can restore existing backup files or download a local copy.
                 </p>
                 {!driveConfigured&&<p className="text-xs text-ink/60">Google Drive backup is not configured. You can download a local backup instead.</p>}
                 <div className="flex gap-3 pt-2">
@@ -916,7 +916,7 @@ export function SettingsScreen() {
                     className="w-full py-3 bg-[#4285F4] rounded-xl text-white text-sm font-semibold active:scale-95 transition-all disabled:opacity-50"
                     disabled={!driveConfigured || isAutoBackupLoading}
                   >
-                    Connect GDrive
+                    Connect Google Drive
                   </button>
                 </div>
               </div>
@@ -935,9 +935,19 @@ export function SettingsScreen() {
                   </button>
                 </div>
 
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-ink">Automatic backup schedule</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["daily","weekly","monthly","off"] as const).map(f=><button key={f} disabled={isAutoBackupLoading||(!premium&&f!=="off")} aria-pressed={driveStatus?.frequency===f} onClick={()=>void saveSchedule(f)} className={`py-2 rounded-xl border text-sm capitalize disabled:opacity-50 ${driveStatus?.frequency===f?"border-[#D4A24C] text-[#D4A24C] bg-[#D4A24C]/10":"border-[var(--divider)] text-ink"}`}>{f==="off"?"Off":f}</button>)}
+                  </div>
+                  <p className="text-xs text-[var(--ink-muted)]">Daily at 3 AM IST · weekly on Monday · monthly on the 1st. Missed backups catch up when the service returns.</p>
+                  {!premium&&<p className="text-xs text-[#D4A24C]">Automatic backup is a Pro feature. Restore existing files on any plan.</p>}
+                  <p className="text-xs text-ink">Last successful backup: {driveStatus?.state.lastSuccess?new Date(driveStatus.state.lastSuccess).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):"Not yet backed up"}</p>
+                  {driveStatus?.state.error&&<p className="text-xs text-[#EF766A]">{driveStatus.state.error}</p>}
+                </div>
                 <button
                   onClick={handleBackupNow}
-                  disabled={isBackingUp}
+                  disabled={isBackingUp||!premium}
                   className="w-full py-3.5 bg-gradient-to-r from-[#D4A24C] to-[#D4A24C] rounded-xl text-ink font-semibold shadow-lg shadow-[#D4A24C]/25 active:scale-95 transition-all flex items-center justify-center gap-2"
                 >
                   <Cloud className="w-4 h-4 text-black animate-pulse" />
@@ -945,7 +955,8 @@ export function SettingsScreen() {
                 </button>
 
                 <div>
-                  <h3 className="text-xs font-semibold text-ink/50 uppercase tracking-wider mb-2.5 px-1">Available Backups</h3>
+                  <div className="flex justify-between items-center mb-2"><h3 className="text-xs font-semibold text-ink/60 uppercase tracking-wider">Available backups</h3><button onClick={()=>void fetchBackups()} className="text-xs text-[#D4A24C]">Refresh</button></div>
+                  <p className="text-xs text-[var(--ink-muted)] mb-2">Backup files contain private financial data. Keep them private. You may also download a file from Drive and upload it using Restore from Backup.</p>
                   {backupFiles.length === 0 ? (
                     <div className="text-center py-6 border border-dashed border-[var(--divider)] rounded-xl">
                       <p className="text-xs text-ink/30">No backups found on Google Drive</p>
