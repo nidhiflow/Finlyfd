@@ -85,7 +85,7 @@ export function exportFinancialReportPDF(report: import("../services/api").Finan
   const fmt=(n:number)=>n.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
   autoTable(doc,{startY:92,head:[["Cash-flow summary","Amount (INR)"]],body:[
     ["Income (includes loan proceeds)",fmt(s.income)],["Expense (includes loan repayments)",fmt(s.expense)],["Investment / savings (net)",fmt(s.investment)],["Period balance",fmt(s.balance)],
-    ["Loan proceeds (included above)",fmt(s.loans.proceeds)],["Principal repaid (included above)",fmt(s.loans.principal)],["Interest paid (included above)",fmt(s.loans.interest)],
+    ["Loan proceeds (included above)",fmt(s.loans.proceeds)],["Principal repaid (included above)",fmt(s.loans.principal)],["Interest paid (included above)",fmt(s.loans.interest)],["Fees paid (included above)",fmt(s.loans.fees??0)],
   ],headStyles:{fillColor:[212,162,76],textColor:[20,20,20]},columnStyles:{1:{halign:"right"}}});
   autoTable(doc,{head:[["Group","Category","Subcategory","Net INR"]],body:report.breakdown.map(r=>[r.group,r.category,r.subcategory,fmt(r.amount)]),styles:{fontSize:8},headStyles:{fillColor:[45,65,66]},columnStyles:{3:{halign:"right"}}});
   autoTable(doc,{head:[["Date","Type / category","Accounts","Method","Note","INR"]],body:report.rows.map(r=>[r.date,[r.type,r.category,r.subcategory].filter(Boolean).join(" / "),[r.account,r.destination].filter(Boolean).join(" > "),r.method,r.note,fmt(r.amount)]),styles:{fontSize:7,overflow:"linebreak"},headStyles:{fillColor:[45,65,66]},columnStyles:{5:{halign:"right"}}});

@@ -15,7 +15,7 @@ export function periodCashFlow(txs:Entry[]) {
   const sum=(filter:(t:Entry)=>boolean)=>txs.filter(filter).reduce((n,t)=>n+Math.round(Math.abs(t.amount)*100),0)/100;
   const money=(n:number)=>Math.round(n*100)/100;
   const income=sum(t=>t.type==='income'&&!t.original?.loan_event);
-  const expense=sum(t=>t.type==='expense'&&!allocationKind(t)&&(!t.original?.loan_event||t.original.loan_event==='interest'));
+  const expense=sum(t=>t.type==='expense'&&!allocationKind(t)&&(!t.original?.loan_event||['interest','fee'].includes(t.original.loan_event)));
   const savings=sum(t=>allocationKind(t)==='savings'),directInvested=sum(t=>allocationKind(t)==='investment');
   const transferredInvested=sum(t=>t.type==='transfer'&&!t.original?.loan_event&&t.original?.investment_direction==='in');
   const withdrawn=sum(t=>t.type==='transfer'&&!t.original?.loan_event&&t.original?.investment_direction==='out');
@@ -23,7 +23,7 @@ export function periodCashFlow(txs:Entry[]) {
   return {income,expense,savings,invested,withdrawn,directInvested,transferredInvested,totalOutflow,legacyAllocated:money(savings+directInvested),balance:money(income-totalOutflow+withdrawn)};
 }
 
-export type LoanCashFlow={proceeds:number;principal:number;interest:number};
+export type LoanCashFlow={proceeds:number;principal:number;interest:number;fees?:number};
 export type CashFlowView={income:number;expense:number;investment:number;balance:number;loans:LoanCashFlow};
 type SummaryFields={income:number;expense:number;savings:number;invested:number;withdrawn:number;cashFlow?:CashFlowView};
 const money=(n:number)=>Math.round(n*100)/100;
@@ -32,7 +32,7 @@ export const emptyLoanCashFlow:LoanCashFlow={proceeds:0,principal:0,interest:0};
 export function loanCashFlowFromEntries(txs:Entry[]):LoanCashFlow {
   const sum=(event:string,type:string)=>txs.filter(t=>t.type===type&&t.original?.loan_event===event)
     .reduce((total,t)=>total+Math.round(Math.abs(t.amount)*100),0)/100;
-  return {proceeds:sum('disbursement','transfer'),principal:sum('principal','transfer'),interest:sum('interest','expense')};
+  return {proceeds:sum('disbursement','transfer'),principal:sum('principal','transfer'),interest:sum('interest','expense'),...(sum('fee','expense')?{fees:sum('fee','expense')}:{})};
 }
 
 // Loan disbursement and principal are cash flows, not earnings or consumption.
@@ -64,5 +64,5 @@ export function matchesLedgerType(t:Entry,type:'all'|'income'|'expense'|'investm
   if(type==='investment')return isLedgerInvestment(t);
   if(type==='income')return t.type==='income'||(t.type==='transfer'&&t.original?.loan_event==='disbursement');
   if(type==='expense')return (t.type==='expense'&&!isLedgerInvestment(t))||(t.type==='transfer'&&t.original?.loan_event==='principal');
-  return t.type===type;
+  return t.type===type&&!t.original?.loan_event;
 }

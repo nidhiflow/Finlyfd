@@ -64,3 +64,8 @@ for (const route of appRoutes) {
   fs.writeFileSync(path.join(directory, "index.html"), template);
 }
 console.log("Created SPA entry files for " + appRoutes.length + " fixed routes");
+
+// Development must not appear in search-engine indexes.
+if(process.env.VITE_FINLY_ENV==="dev"){
+ const fs=await import("node:fs"); fs.writeFileSync("dist/robots.txt","User-agent: *\nDisallow: /\n");
+}

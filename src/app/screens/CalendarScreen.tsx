@@ -1,3 +1,4 @@
+import {ledgerCashFlow,isLedgerInvestment} from "../services/cashFlow";
 import { useState, useEffect } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { transactionsAPI } from "../services/api";
@@ -27,7 +28,7 @@ export function CalendarScreen() {
 
   const navigateMonth = (dir: number) => {
     const next = new Date(currentDate);
-    next.setMonth(next.getMonth() + dir);
+    next.setDate(1);next.setMonth(next.getMonth() + dir);
     setCurrentDate(next);
     setSelectedDate(null);
   };
@@ -37,7 +38,7 @@ export function CalendarScreen() {
     const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     return transactions.filter((tx: any) => {
       // Handle both ISO dates and YYYY-MM-DD
-      const txDate = (tx.date || "").substring(0, 10);
+      const txDate = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(tx.date));
       return txDate === dateStr;
     });
   };
@@ -46,9 +47,7 @@ export function CalendarScreen() {
   const dayStats = Array.from({ length: daysInMonth }, (_, i) => {
     const day = i + 1;
     const dayTxs = getTransactionsForDay(day);
-    const income = dayTxs.filter((t: any) => t.type === "income").reduce((s: number, t: any) => s + parseFloat(t.amount || 0), 0);
-    const expense = dayTxs.filter((t: any) => t.type === "expense").reduce((s: number, t: any) => s + parseFloat(t.amount || 0), 0);
-    return { day, income, expense, transactions: dayTxs };
+    return {day,...ledgerCashFlow(dayTxs.map(t=>({type:t.type,amount:Number(t.amount),original:t}))),transactions:dayTxs};
   });
 
   // Selected day data
@@ -137,14 +136,14 @@ export function CalendarScreen() {
                 >
                   <div>
                     <p className="text-sm font-medium text-ink">{tx.note || tx.description || "Transaction"}</p>
-                    <p className="text-xs text-ink/50 capitalize">{tx.type}</p>
+                    <p className="text-xs text-ink/50 capitalize">{tx.loan_event==="disbursement"?"Loan proceeds":tx.loan_event==="principal"?"Loan principal":tx.loan_event==="interest"?"Loan interest":tx.loan_event==="fee"?"Loan fees":isLedgerInvestment({type:tx.type,amount:Number(tx.amount),original:tx})?"Investment":tx.type}</p>
                   </div>
                   <p
                     className={`text-sm font-semibold ${
                       tx.type === "income" ? "text-[#22C55E]" : tx.type === "savings" ? "text-[#FFB703]" : "text-ink"
                     }`}
                   >
-                    {tx.type === "income" ? "+" : tx.type === "savings" ? "" : "-"}₹{Math.abs(parseFloat(tx.amount || 0)).toLocaleString("en-IN")}
+                    {tx.type === "income"||tx.loan_event==="disbursement" ? "+" : tx.type === "transfer"&&!tx.loan_event ? "" : "−"}₹{Math.abs(parseFloat(tx.amount || 0)).toLocaleString("en-IN")}
                   </p>
                 </div>
               ))}
@@ -152,18 +151,7 @@ export function CalendarScreen() {
           )}
 
           {/* Day Summary */}
-          {(selectedDayData.income > 0 || selectedDayData.expense > 0) && (
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="bg-[#22C55E]/10 border border-[#22C55E]/30 rounded-xl p-4">
-                <p className="text-xs text-ink/50 mb-1">Income</p>
-                <p className="text-xl font-bold text-[#22C55E]">₹{selectedDayData.income.toLocaleString("en-IN")}</p>
-              </div>
-              <div className="bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-xl p-4">
-                <p className="text-xs text-ink/50 mb-1">Expense</p>
-                <p className="text-xl font-bold text-[#EF4444]">₹{selectedDayData.expense.toLocaleString("en-IN")}</p>
-              </div>
-            </div>
-          )}
+          {selectedDayData.transactions.length>0&&<div className="grid grid-cols-2 gap-2 mt-4">{(["income","expense","investment","balance"] as const).map(k=><div key={k} className="rounded-xl bg-[var(--surface)] p-3"><p className="capitalize text-xs text-[var(--ink-muted)]">{k}</p><strong className="text-[var(--ink)] break-words">₹{selectedDayData[k].toLocaleString("en-IN")}</strong></div>)}</div>}
         </div>
       )}
     </div>

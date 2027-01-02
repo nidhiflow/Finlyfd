@@ -49,7 +49,7 @@ test('picker is a button not a keyboard date input and calendar exposes direct m
 test('all user date-entry fields use the shared picker and existing validation is preserved',()=>{
   const account=source('src/app/screens/AccountsScreen.tsx'),loan=source('src/app/components/LoanPanel.tsx'),goals=source('src/app/screens/GoalsScreen.tsx'),tx=source('src/app/screens/AddTransactionScreen.tsx'),range=source('src/app/components/DateRangePicker.tsx');
   assert.equal((account.match(/<DateField/g)||[]).length,3);
-  assert.equal((loan.match(/<DateField/g)||[]).length,1);
+  assert.equal((loan.match(/<DateField/g)||[]).length,3);
   assert.equal((goals.match(/<DateField/g)||[]).length,1);
   assert.match(loan,/isAllowedDate\(paymentDay,repaying.startDate,today\(\)\)/);
   assert.match(tx,/dateOnly date=\{recurEndDate/);

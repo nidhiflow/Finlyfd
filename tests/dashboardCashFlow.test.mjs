@@ -34,7 +34,7 @@ test('dashboard contains only the requested four main figures and one compact ca
   const dash=readFileSync(new URL('../src/app/screens/DashboardScreen.tsx',import.meta.url),'utf8');
   const panel=readFileSync(new URL('../src/app/components/MonthlyBalancePanel.tsx',import.meta.url),'utf8');
   const hero=dash.slice(dash.indexOf('Start Here Hero Card'),dash.indexOf('        </motion.div>',dash.indexOf('Start Here Hero Card')));
-  assert.match(hero,/>Balance<\/p>/);
+  assert.match(hero,/"Bank & cash \(month-end\)":"Balance"/);
   for(const label of ['Income','Expense','Investment'])assert.ok(hero.includes('"'+label+'"'));
   assert.doesNotMatch(hero,/Savings allocated|Remaining income|Total deductions|Investment withdrawals/);
   assert.match(dash,/<CurrentLoanBalance/);

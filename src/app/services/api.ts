@@ -1,7 +1,8 @@
 export interface Entitlement {tier:"Free"|"Pro"|"Premium";premium:boolean;isAdmin?:boolean;expiresAt:string|null;source:string;promoRedeemed:boolean;freeAccountLimit:number;launchMonths:number;launchCodeHint:string;freeFeatures:string[];premiumFeatures:string[]}
 import { localAuthService } from "./authLocal";
 // API Configuration — reads from env for production (Render static site)
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.nidhiflow.in";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.VITE_FINLY_ENV==="dev"?"https://invalid.invalid":"https://api.nidhiflow.in");
+if(import.meta.env.VITE_FINLY_ENV==="dev"&&(!import.meta.env.VITE_API_BASE_URL||/nidhiflow\.in$/.test(API_BASE_URL)||API_BASE_URL.includes("finlyfe-backend.onrender.com")))throw Error("Dev must use the isolated Dev API");
 const USE_MOCK_API = false; // Use real backend API
 
 // Types
@@ -505,19 +506,23 @@ export const accountsAPI = {
   delete: async (id: string, force?: boolean) => apiCall<{ message: string }>(`/api/accounts/${id}${force ? '?force=true' : ''}`, { method: "DELETE" }),
 };
 
+import type {LoanTerms,Forecast,PaymentGroup} from "./loanPayment";
 export interface TrackedLoan {
   id:string;name:string;bankName:string;kind:string;reference:string;principal:number;opening:number;principalPaid:number;outstanding:number;
-  annualRate:number|null;estimatedInterest:number|null;interestPaid:number;receivedDate?:string;startDate:string;dueDate:string|null;closedAt:string|null;
+  annualRate:number|null;currentRate?:number|null;terms?:LoanTerms;forecast?:Forecast|null;feesPaid?:number;payments?:PaymentGroup[];estimatedInterest:number|null;interestPaid:number;receivedDate?:string;startDate:string;dueDate:string|null;closedAt:string|null;
   status:"active"|"due_soon"|"overdue"|"settlement_due"|"closed";
-  lastRepayment:{request:string;date:string;principal:number;interest:number}|null;
-  history:{id:string;date:string;event:"disbursement"|"principal"|"interest";amount:number;accountId:string;toAccountId:string|null;paymentMethod:string|null}[];
+  lastRepayment:{request:string;date:string;principal:number;interest:number;fees?:number}|null;
+  history:{id:string;date:string;event:"disbursement"|"principal"|"interest"|"fee";amount:number;accountId:string;toAccountId:string|null;paymentMethod:string|null}[];
 }
 export const loansAPI={
   getAll:()=>apiCall<TrackedLoan[]>("/api/loans",{method:"GET"}),
   create:(data:Record<string,unknown>)=>apiCall<TrackedLoan>("/api/loans",{method:"POST",body:JSON.stringify(data)}),
   repay:(id:string,data:Record<string,unknown>)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/repay`,{method:"POST",body:JSON.stringify(data)}),
   linkExpense:(id:string,data:Record<string,unknown>)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/link-expense`,{method:"POST",body:JSON.stringify(data)}),
+  editPayment:(id:string,request:string,data:Record<string,unknown>)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/payments/${encodeURIComponent(request)}`,{method:"PUT",body:JSON.stringify(data)}),
   correctLast:(id:string,request:string)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/correct-last`,{method:"POST",body:JSON.stringify({request,confirm:true})}),
+  updateTerms:(id:string,data:Record<string,unknown>)=>apiCall<TrackedLoan>(`/api/loans/${encodeURIComponent(id)}/terms`,{method:"PUT",body:JSON.stringify(data)}),
+  previewPrepayment:(id:string,amount:number)=>apiCall<{before:Forecast;after:Forecast;interestSaved:number;monthsSaved:number}|null>(`/api/loans/${encodeURIComponent(id)}/preview-prepayment`,{method:"POST",body:JSON.stringify({amount})}),
   getCashFlow:(params:DateRangeParams)=>{const p=new URLSearchParams();if(params.month)p.set("month",params.month);if(params.startDate)p.set("startDate",params.startDate);if(params.endDate)p.set("endDate",params.endDate);return apiCall<{proceeds:number;principal:number;interest:number}>("/api/loans/cash-flow?"+p.toString(),{method:"GET"});}
 };
 
@@ -575,7 +580,7 @@ export interface MonthlyBalance {
   invested: number; withdrawn: number; legacyAllocated: number; liquidClosing: number; liquidOpening?:number;
   cashFlow?:import("./cashFlow").CashFlowView;
   opening: number; newOpening: number; movement: number; closing: number;
-  unallocatedDifference: number; displayBalance: number;
+  unallocatedDifference: number; cashReconciliation?:number; displayBalance: number;
   accounts: {id:string;name:string;type:string;opening:number;newOpening:number;movement:number;closing:number}[];
 }
 export const statsAPI = {
@@ -596,14 +601,14 @@ export const statsAPI = {
     const qs = buildDateQuery(params);
     return apiCall<any[]>(`/api/stats/daily-expenses${qs ? `?${qs}` : ""}`, { method: "GET" });
   },
-  getCategoryBreakdown: async (params: DateRangeParams) => {
-    const qs = buildDateQuery(params);
+  getCategoryBreakdown: async (params: DateRangeParams,basis?:"cash"|"spending") => {
+    const qs = [buildDateQuery(params),basis?"basis="+basis:""].filter(Boolean).join("&");
     return apiCall<any[]>(`/api/stats/category-breakdown${qs ? `?${qs}` : ""}`, { method: "GET" });
   },
 };
 
 // ─── SETTINGS API ─────────────────────────────────────────────────────────────
-export interface FinancialReport {startDate:string;endDate:string;currency:string;timeZone:string;summary:{income:number;expense:number;investment:number;balance:number;loans:{proceeds:number;principal:number;interest:number}};rows:{date:string;type:string;group:string;category:string;subcategory:string;account:string;destination:string;method:string;note:string;amount:number}[];breakdown:{group:string;category:string;subcategory:string;amount:number}[]}
+export interface FinancialReport {startDate:string;endDate:string;currency:string;timeZone:string;summary:{income:number;expense:number;investment:number;balance:number;loans:{proceeds:number;principal:number;interest:number;fees?:number}};rows:{date:string;type:string;group:string;category:string;subcategory:string;account:string;destination:string;method:string;note:string;amount:number}[];breakdown:{group:string;category:string;subcategory:string;amount:number}[]}
 export type BackupFrequency="daily"|"weekly"|"monthly"|"off";
 export interface DriveBackupStatus {configured:boolean;connected:boolean;automaticAvailable:boolean;frequency:BackupFrequency;state:{status?:string;lastSuccess?:string;lastAttempt?:string;error?:string}}
 export const settingsAPI = {

@@ -51,7 +51,7 @@ export function LoanSummary({ loan: l, visible, money }: {
     </div>
 
     <dl className="grid grid-cols-2 gap-x-3 gap-y-3">
-      {([[ "Loan amount", l.principal ], [ "Principal paid", l.principalPaid ], [ "Interest paid", l.interestPaid ]] as const).map(([label, amount]) =>
+      {([[ "Loan amount", l.principal ], [ "Principal paid", l.principalPaid ], [ "Interest paid", l.interestPaid ],["Fees paid",l.feesPaid??0]] as const).map(([label, amount]) =>
         <div key={label} className="min-w-0">
           <dt className="text-xs leading-snug text-[var(--ink-muted)]">{label}</dt>
           <dd className="mt-1 text-sm font-semibold text-[var(--ink)] tabular-nums [overflow-wrap:anywhere]">{money(amount)}</dd>
@@ -59,7 +59,7 @@ export function LoanSummary({ loan: l, visible, money }: {
       )}
       <div className="min-w-0">
         <dt className="text-xs leading-snug text-[var(--ink-muted)]">Interest rate</dt>
-        <dd className="mt-1 text-sm font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{l.annualRate == null ? "Not set" : l.annualRate + "% p.a."}</dd>
+        <dd className="mt-1 text-sm font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{l.annualRate == null ? "Not set" : (l.currentRate??l.annualRate) + "% p.a."}</dd>
       </div>
       <div className="min-w-0">
         <dt className="text-xs leading-snug text-[var(--ink-muted)]">Received</dt>
@@ -70,6 +70,7 @@ export function LoanSummary({ loan: l, visible, money }: {
         <dd className="mt-1 text-sm text-[var(--ink)]">{loanDate(l.status === "closed" ? l.closedAt : l.dueDate)}</dd>
       </div>
     </dl>
+    {l.status!=="closed"&&l.estimatedInterest==null&&<p className="text-xs text-[var(--ink-muted)]">Unpaid interest unknown — enter the lender rate or statement.</p>}
     {l.status !== "closed" && l.annualRate != null && l.estimatedInterest != null && <dl className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs pt-2 border-t border-[var(--divider)]">
       <dt className="text-[var(--ink-muted)]">Estimated unpaid interest</dt>
       <dd className="font-medium text-[var(--ink)] tabular-nums [overflow-wrap:anywhere]">{money(l.estimatedInterest)}</dd>

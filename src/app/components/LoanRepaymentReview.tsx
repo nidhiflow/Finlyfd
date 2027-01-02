@@ -1,3 +1,4 @@
+import {splitPayment,paymentKinds,type PaymentKind} from "../services/loanPayment";
 import {useState,useRef} from "react";
 import {AlertTriangle, Link2, X} from "lucide-react";
 import {eligibleReviewLoans, repaymentReviewPayload, repaymentSplit, reviewDismissKey, type ReviewExpense, type ReviewLoan} from "../services/loanExpense";
@@ -8,7 +9,7 @@ type Props={
   loans:ReviewLoan[];
   userId:string;
   accountName:(id:string)=>string;
-  onLink:(loanId:string,payload:ReturnType<typeof repaymentReviewPayload>)=>Promise<unknown>;
+  onLink:(loanId:string,payload:Record<string,unknown>)=>Promise<unknown>;
   onLinked:()=>void;
 };
 function wasDismissed(userId:string,tx:ReviewExpense){
@@ -20,6 +21,8 @@ export function LoanRepaymentReview({expenses,loans,userId,accountName,onLink,on
   const [editing,setEditing]=useState<string|null>(null);
   const [loanId,setLoanId]=useState("");
   const [interest,setInterest]=useState("");
+  const [kind,setKind]=useState<PaymentKind|"">("");
+  const [fees,setFees]=useState("");
   const [error,setError]=useState("");
   const [saving,setSaving]=useState(false);
   const savingRef=useRef(false);
@@ -29,10 +32,10 @@ export function LoanRepaymentReview({expenses,loans,userId,accountName,onLink,on
   const source=pending.find(tx=>tx.id===editing);
   const eligible=source?eligibleReviewLoans(source,loans):[];
   const loan=eligible.find(l=>l.id===loanId);
-  const split=source&&loan?repaymentSplit(String(Number(source.amount)),interest,loan.outstanding):null;
+  const split=source&&loan?splitPayment(String(Number(source.amount)),interest,fees,loan.outstanding,kind):null;
   function open(tx:ReviewExpense){
     if(savingRef.current)return;
-    setEditing(tx.id);setLoanId("");setInterest("");setError("");
+    setEditing(tx.id);setLoanId("");setInterest("");setKind("");setFees("");setError("");
   }
   function dismiss(tx:ReviewExpense){
     if(savingRef.current)return;
@@ -43,7 +46,7 @@ export function LoanRepaymentReview({expenses,loans,userId,accountName,onLink,on
     if(savingRef.current||!source||!loan||!split||split.error)return;
     savingRef.current=true;setSaving(true);setError("");
     try{
-      await onLink(loan.id,repaymentReviewPayload(source,loan,interest));
+      await onLink(loan.id,{transactionId:source.id,expected:source,principal:split.principal,interest:split.interest,fees:split.fees,kind});
       setLinked(old=>[...old,source.id]);setEditing(null);onLinked();
     }catch(e){setError(e instanceof Error?e.message:"Could not link repayment. Please try again.");}
     finally{savingRef.current=false;setSaving(false);}
@@ -66,13 +69,13 @@ export function LoanRepaymentReview({expenses,loans,userId,accountName,onLink,on
       </div>
       {source?.id===tx.id?<>
         <label className="block mt-2 text-xs text-[var(--ink)]" htmlFor={"review-loan-"+tx.id}>Pay towards loan</label>
-        <select id={"review-loan-"+tx.id} value={loanId} disabled={saving} onChange={e=>{setLoanId(e.target.value);setInterest("");setError("");}} className="w-full mt-1 rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)] p-2 text-sm text-[var(--ink)]">
+        <select id={"review-loan-"+tx.id} value={loanId} disabled={saving} onChange={e=>{setLoanId(e.target.value);setInterest("");setKind("");setFees("");setError("");}} className="w-full mt-1 rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)] p-2 text-sm text-[var(--ink)]">
           <option value="">Choose loan account</option>
           {eligible.map(item=><option key={item.id} value={item.id}>{item.name} · {money(item.outstanding)}</option>)}
         </select>
-        {loan&&<><label className="block mt-2 text-xs text-[var(--ink)]" htmlFor={"review-interest-"+tx.id}>Interest included (leave 0 for principal-only)</label>
+        {loan&&<><select className="w-full mt-2 rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)] p-2 text-sm" aria-label="Payment type" value={kind} onChange={e=>setKind(e.target.value as PaymentKind)}><option value="">Choose payment type</option>{paymentKinds.filter(k=>k.id!=="settlement").map(k=><option key={k.id} value={k.id}>{k.label}</option>)}</select>{(kind==="emi"||kind==="manual")&&<><label className="block mt-2 text-xs text-[var(--ink)]" htmlFor={"review-interest-"+tx.id}>Actual interest (enter 0 only if none)</label>
           <input id={"review-interest-"+tx.id} type="text" inputMode="decimal" value={interest} placeholder="0" disabled={saving} onChange={e=>{setInterest(e.target.value);setError("");}} className="w-full mt-1 rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)] p-2 text-sm text-[var(--ink)]"/>
-          {split&&!split.error&&<div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--ink-muted)]">
+          </>}{kind&&kind!=="fees"&&<label className="block text-xs mt-2">Fees (optional)<input className="w-full p-2 rounded-lg bg-[var(--bg-deep)] border border-[var(--divider)]" inputMode="decimal" value={fees} onChange={e=>setFees(e.target.value)} placeholder="0"/></label>}{split&&!split.error&&<div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--ink-muted)]">
             <span>Principal repayment<strong className="block text-[var(--ink)] tabular-nums">{money(split.principal)}</strong></span>
             <span>Remaining principal<strong className="block text-[var(--ink)] tabular-nums">{money(Math.max(0,loan.outstanding-split.principal))}</strong></span>
           </div>}

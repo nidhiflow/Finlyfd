@@ -482,6 +482,7 @@ export function ReportsScreen() {
   const [incomeData, setIncomeData] = useState<CatData[]>([]);
   const [compareExpenseData, setCompareExpenseData] = useState<CatData[]>([]);
   const [compareIncomeData, setCompareIncomeData] = useState<CatData[]>([]);
+  const [basis,setBasis]=useState<"cash"|"spending">("cash");
   const [summaryData, setSummaryData] = useState({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0, cashFlow:undefined as CashFlowView|undefined });
   const [isLoading, setIsLoading] = useState(true);
   const [customStart, setCustomStart] = useState<Date | null>(null);
@@ -501,9 +502,9 @@ export function ReportsScreen() {
     }
     setIsLoading(true); setLoadError(false);
     Promise.all([
-      statsAPI.getCategoryBreakdown({ startDate, endDate }),
+      statsAPI.getCategoryBreakdown({ startDate, endDate },basis),
       statsAPI.getSummary({ startDate, endDate }),
-      statsAPI.getCategoryBreakdown({ startDate: prevStart, endDate: prevEnd }),
+      statsAPI.getCategoryBreakdown({ startDate: prevStart, endDate: prevEnd },basis),
     ]).then(([breakdown, summary, prevBreakdown]) => {
       if (!current) return;
       const mapCats = (rows: any[], type: ChartType): CatData[] => {
@@ -535,7 +536,7 @@ export function ReportsScreen() {
       setSummaryData({ income: 0, expense: 0, savings:0, invested:0, withdrawn:0, legacyAllocated:0, cashFlow:undefined });
     }).finally(() => { if (current) setIsLoading(false); });
     return () => { current = false; };
-  }, [startDate, endDate, prevStart, prevEnd, categories]);
+  }, [startDate, endDate, prevStart, prevEnd, categories,basis]);
 
   const cashSummary=cashFlowView(summaryData);
   const hasTransactions = !isLoading && (expenseData.length > 0 || incomeData.length > 0 || summaryData.invested>0 || summaryData.withdrawn>0 || summaryData.savings>0 || cashSummary.loans.proceeds>0 || cashSummary.loans.principal>0);
@@ -547,8 +548,8 @@ export function ReportsScreen() {
   // Drilldown
   const displayData: (CatData | SubData)[] = drillCat ? drillCat.subs : mainData;
 
-  const totalIncome  = summaryData.income;
-  const totalExpense = summaryData.expense;
+  const totalIncome  = basis==="cash"?cashSummary.income:summaryData.income;
+  const totalExpense = basis==="cash"?cashSummary.expense:summaryData.expense;
   const ratioPercent = totalIncome > 0 ? Math.round((totalExpense / totalIncome) * 100) : 0;
 
   const shiftPeriod = (delta: number) => {
@@ -643,6 +644,8 @@ export function ReportsScreen() {
         </div>
         {(cashSummary.loans.proceeds>0||cashSummary.loans.principal>0)&&<p className="text-[11px] text-[var(--ink-muted)] mt-2">Totals include loan receipts and repayments. Category charts below show earnings and spending only.</p>}
       </div>}
+      <div className="mx-4 flex gap-2">{(["cash","spending"] as const).map(b=><button key={b} aria-pressed={basis===b} className={"flex-1 rounded-xl p-2 text-xs border border-[var(--divider)] "+(basis===b?"bg-[var(--gold)] text-black":"text-[var(--ink)]")} onClick={()=>{setBasis(b);setDrillCat(null);setSelectedSeg(null);}}>{b==="cash"?"Cash flow (incl. loans)":"Earnings & spending"}</button>)}</div>
+      {!isLoading&&!loadError&&basis==="cash"&&<p className="mx-4 text-xs text-[var(--ink-muted)]">{Math.abs(incomeData.reduce((n,c)=>n+c.amount,0)-totalIncome)<0.01&&Math.abs(expenseData.reduce((n,c)=>n+c.amount,0)-totalExpense)<0.01?"Category totals match the cash-flow summary.":"Category totals do not reconcile. Review entries before relying on this report."}</p>}
       {/* ── Income / Expense Toggle Tab Bar ── */}
       {hasTransactions && (
         <div className="flex border-b border-ink/[0.08] px-4 mb-4 relative">

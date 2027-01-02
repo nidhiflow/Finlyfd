@@ -1,3 +1,4 @@
+import {environment,releaseVersion} from "../services/release";
 import { Outlet, Navigate, useLocation, useNavigate } from "react-router";
 import { ArrowLeft, Search, Bell, Plus, Home, FileText, BarChart3, Menu as MenuIcon, X } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
@@ -171,7 +172,9 @@ function AuthenticatedLayout() {
 
         {/* Content */}
         <div ref={contentRef} className="min-w-0">
+          {environment==="dev"&&<div role="status" className="text-center text-xs font-semibold py-2 bg-[var(--gold)] text-[#241B0A]">DEV · TEST DATA ONLY · v{releaseVersion}</div>}
           <Outlet />
+          {location.pathname==="/dashboard"&&<footer className="text-center py-5 text-xs text-[var(--ink-muted)]">Made with ❤️ for your money journey.<span className="block mt-1">Finly v{releaseVersion}</span></footer>}
         </div>
 
         {/* Notifications Panel */}

@@ -7,7 +7,9 @@ import { toast } from "sonner";
 import { LoanPanel } from "../components/LoanPanel";
 import { AccountBalanceBanner } from "../components/AccountBalanceBanner";
 import { AccountPaymentMethods } from "../components/AccountPaymentMethods";
-import { accountsAPI, authAPI, loansAPI } from "../services/api";
+import { LoanTermsFields } from "../components/LoanTermsFields";
+import {defaultTerms,termsPayload,type TermsForm} from "../services/loanPayment";
+import { accountsAPI, authAPI, loansAPI,transactionsAPI } from "../services/api";
 import { PAYMENT_METHODS, PaymentMethod as PaymentMode, isLegacyDigitalAccount, suggestedPaymentMethods, availablePaymentMethods, accountPaymentMethodsForType, isPaymentMethod } from "../services/paymentMethods";
 import { hasPremium } from "../services/features";
 import { PremiumFeatureGate } from "../components/PremiumFeatureGate";
@@ -39,20 +41,21 @@ interface Account {
   upiId?: string;
   isCustom?: boolean;
   loanTracked?: boolean;
+  openingBalance?:number;
 }
 
 export interface LoanForm {
   request_id:string; mode:"new"|"existing"; principal:string; opening:string;
   annualRate:string; receivedDate:string; startDate:string; dueDate:string;
-  kind:string; reference:string; fundingId:string;
+  kind:string; reference:string; fundingId:string; terms:TermsForm; receiptId:string; confirmDistinctReceipt:boolean;
 }
 type FundingAccount={id:string;name:string;type:string;loanTracked?:boolean};
 const loanToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-const loanDefaults=():LoanForm=>({request_id:crypto.randomUUID(),mode:"new",principal:"",opening:"",annualRate:"",receivedDate:loanToday(),startDate:loanToday(),dueDate:"",kind:"Gold",reference:"",fundingId:""});
+const loanDefaults=():LoanForm=>({request_id:crypto.randomUUID(),mode:"new",principal:"",opening:"",annualRate:"",receivedDate:loanToday(),startDate:loanToday(),dueDate:"",kind:"Gold",reference:"",fundingId:"",terms:defaultTerms(),receiptId:"",confirmDistinctReceipt:false});
 export function loanPayload(form:FormState){
   if(!form.loan)throw new Error("Enter loan details");
   const l=form.loan;
-  return {...l,name:form.name,bankName:form.bankName,annualRate:l.annualRate===""?null:l.annualRate,
+  return {...l,terms:termsPayload(l.terms),receiptId:l.mode==="new"&&l.receiptId?l.receiptId:null,name:form.name,bankName:form.bankName,annualRate:l.annualRate===""?null:l.annualRate,
     startDate:l.mode==="new"?l.receivedDate:l.startDate,dueDate:l.dueDate||null};
 }
 export interface FormState {
@@ -90,6 +93,7 @@ const BANKS = [
   "Punjab National Bank", "Canara Bank", "Union Bank of India", "IDFC FIRST Bank",
   "Federal Bank", "South Indian Bank", "RBL Bank", "Bandhan Bank",
   "UCO Bank", "Indian Bank", "Central Bank of India", "Bank of India",
+  "Karur Vysya Bank (KVB)", "HSBC Bank", "City Union Bank (CUB)", "Tamilnad Mercantile Bank (TMB)", "Indian Overseas Bank (IOB)", "Bank of Maharashtra", "Punjab & Sind Bank", "DCB Bank", "DBS Bank", "Standard Chartered Bank", "CSB Bank", "Karnataka Bank", "Dhanlaxmi Bank", "Jammu & Kashmir Bank", "AU Small Finance Bank", "Equitas Small Finance Bank", "Ujjivan Small Finance Bank", "Jana Small Finance Bank", "Suryoday Small Finance Bank", "ESAF Small Finance Bank", "India Post Payments Bank", "Airtel Payments Bank",
 ];
 
 const COLOR_TAGS = [
@@ -299,7 +303,7 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
     // Do NOT pre-fill openingBalance with the live balance — that would
     // overwrite the DB opening balance and cause double-counting when
     // transactions are applied on top again.
-    openingBalance: "",
+    openingBalance: String(editAccount.openingBalance??""),
     color: editAccount.color,
     isPrimary: editAccount.isPrimary,
     upiId: editAccount.upiId ?? "",
@@ -314,6 +318,14 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
   const legacy = isLegacyDigitalAccount(form.type);
   const newLoan = !editAccount&&form.type==="loan";
   const l = form.loan;
+  const [receiptCandidates,setReceiptCandidates]=useState<any[]>([]);
+  const [receiptLookup,setReceiptLookup]=useState<"idle"|"loading"|"ready"|"error">("idle");
+  useEffect(()=>{let active=true;setReceiptCandidates([]);setForm(prev=>prev.loan?{...prev,loan:{...prev.loan,receiptId:"",confirmDistinctReceipt:false}}:prev);
+    if(!newLoan||l?.mode!=="new"||!l.fundingId||!Number(l.principal)||!l.receivedDate){setReceiptLookup("idle");return;}
+    setReceiptLookup("loading");
+    transactionsAPI.getAll({startDate:l.receivedDate,endDate:l.receivedDate}).then(rows=>{if(active){setReceiptCandidates(rows.filter((t:any)=>Number(t.amount)===Number(l.principal)&&((t.type==="income"&&!t.loan_event&&!t.is_recurring&&!t.repeat_group_id&&t.account_id===l.fundingId)||(t.loan_event==="disbursement"&&t.to_account_id===l.fundingId))));setReceiptLookup("ready");}}).catch(()=>{if(active)setReceiptLookup("error")});
+    return ()=>{active=false};
+  },[newLoan,l?.mode,l?.fundingId,l?.principal,l?.receivedDate]);
   const funding = accounts.filter(a=>!a.loanTracked&&!["loan","liability","credit"].includes(a.type.toLowerCase())&&!isLegacyDigitalAccount(a.type));
   const setLoan=<K extends keyof LoanForm>(key:K,value:LoanForm[K])=>setForm(prev=>({...prev,loan:{...prev.loan!,[key]:value}}));
   const loanField="w-full min-h-12 mt-1 px-3 py-2 rounded-xl bg-[var(--surface-raised)] border border-[var(--divider)] text-[var(--ink)]";
@@ -332,6 +344,11 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
       else if(l.mode==="existing"&&(!moneyValid(l.opening,true)||Number(l.opening)>Number(l.principal))) e.loan="Enter outstanding principal between zero and the loan amount";
       else if(l.mode==="existing"&&(!l.startDate||l.startDate<l.receivedDate||l.startDate>loanToday())) e.loan="Choose a tracking date between the received date and today";
       else if(l.mode==="new"&&!funding.some(a=>a.id===l.fundingId)) e.loan="Choose the account receiving the loan";
+      else if(l.mode==="new"&&receiptLookup==="loading")e.loan="Wait for the receipt check";
+      else if(l.mode==="new"&&receiptCandidates.some(t=>t.category_id==="i-loans"&&!t.loan_event)&&!l.receiptId)e.loan="Select the existing receipt to avoid double counting";
+      else if(l.mode==="new"&&receiptCandidates.some(t=>t.loan_event==="disbursement")&&!l.confirmDistinctReceipt)e.loan="Confirm this is a separate loan";
+      else if(l.terms.model!=="flexible"&&(!l.terms.tenureMonths||!l.annualRate||Number(l.terms.tenureMonths)<1||Number(l.terms.tenureMonths)>600))e.loan="Enter an interest rate and valid tenure";
+      else if(["emi","interest_only"].includes(l.terms.model)&&(!l.terms.emiDay||Number(l.terms.emiDay)<1||Number(l.terms.emiDay)>31))e.loan="Choose a monthly payment day (1–31)";
     }
     if (!newLoan && form.openingBalance && (!Number.isFinite(Number(form.openingBalance)) || !/^-?\d+(\.\d{1,2})?$/.test(form.openingBalance.trim())))
       e.openingBalance = "Enter a valid amount";
@@ -450,6 +467,10 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
                   <label className="block text-sm">Outstanding principal (₹)<input aria-required="true" className={loanField} inputMode="decimal" value={l.opening} onChange={e=>setLoan("opening",e.target.value)}/></label>
                   <div className="block text-sm"><label htmlFor="loan-tracking-date">Tracking start date</label><DateField id="loan-tracking-date" label="Tracking start date" className={loanField} min={l.receivedDate} max={loanToday()} value={l.startDate} onChange={value=>setLoan("startDate",value)}/></div>
                 </>}
+                <LoanTermsFields terms={l.terms} onChange={v=>setLoan("terms",v)} principal={Number(l.mode==="existing"?l.opening:l.principal)} rate={l.annualRate===""?null:Number(l.annualRate)} existing={l.mode==="existing"}/>
+                {l.mode==="new"&&receiptCandidates.some(t=>!t.loan_event)&&<label className="block text-sm">Existing recorded income (link only if this is the loan receipt)<select className={loanField} value={l.receiptId} onChange={e=>setLoan("receiptId",e.target.value)}><option value="">New receipt</option>{receiptCandidates.filter(t=>!t.loan_event).map(t=><option key={t.id} value={t.id}>{t.note||t.category_name||"Income"} · ₹{Number(t.amount).toLocaleString("en-IN")}</option>)}</select></label>}
+                {l.mode==="new"&&receiptCandidates.some(t=>t.loan_event==="disbursement")&&<label className="flex gap-2 text-xs"><input type="checkbox" checked={l.confirmDistinctReceipt} onChange={e=>setLoan("confirmDistinctReceipt",e.target.checked)}/>This is a different loan receipt with the same date and amount.</label>}
+                {receiptLookup==="error"&&<p className="text-xs text-[var(--ink-muted)]">Receipt check unavailable; server will still check for duplicates.</p>}
                 <p className="text-xs text-[var(--ink-muted)]">{l.mode==="new"?"Creates one bank inflow and an equal loan liability. Do not separately enter the same receipt.":"Records the balance without crediting your bank again. Interest estimates begin at the tracking start date."} Interest is an estimate, not a lender statement.</p>
                 {errors.loan&&<p role="alert" className="text-xs text-rose-400">{errors.loan}</p>}
               </section>}
@@ -457,7 +478,7 @@ export function AccountModal({ editAccount, onClose, onSave, accounts=[], initia
                 <AccountPaymentMethods type={form.type} selected={form.paymentModes} accent={currType.color} disabled={saving} error={errors.paymentModes}
                   onChange={methods=>{set("paymentModes",methods);setErrors(prev=>({...prev,paymentModes:undefined}));}}/>
               ))}
-              {!isEdit&&!newLoan&&<div><label htmlFor="opening-balance" className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>OPENING BALANCE (OPTIONAL)</label><input id="opening-balance" type="text" inputMode="decimal" value={form.openingBalance} onChange={e=>set("openingBalance",e.target.value)} placeholder="₹0.00" className="w-full px-4 py-3.5 rounded-2xl text-ink" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)"}}/><p className="text-xs text-ink/50 mt-1">Enter the balance before your first recorded transaction. Debt can be negative.</p>{errors.openingBalance&&<p className="text-xs text-rose-400">{errors.openingBalance}</p>}</div>}
+              {!newLoan&&<div><label htmlFor="opening-balance" className="text-ink/40 mb-2 block" style={{fontSize:11,fontWeight:700,letterSpacing:"0.6px"}}>OPENING BALANCE (OPTIONAL)</label><input id="opening-balance" type="text" inputMode="decimal" value={form.openingBalance} onChange={e=>set("openingBalance",e.target.value)} placeholder="₹0.00" className="w-full px-4 py-3.5 rounded-2xl text-ink" style={{background:"var(--surface-raised)",border:"1px solid var(--divider)"}}/><p className="text-xs text-ink/50 mt-1">Enter the actual opening balance, before recorded transactions. Changing it recalculates the account, not monthly income. Debt can be negative.</p>{errors.openingBalance&&<p className="text-xs text-rose-400">{errors.openingBalance}</p>}</div>}
 
               {/* Action Buttons */}
               <div className="flex gap-3 pt-1">
@@ -602,7 +623,7 @@ export function AccountsScreen() {
         name: a.name,
         type: a.type || "savings",
         bankName: a.bank_name || undefined,
-        loanTracked: !!a.loan_details,
+        loanTracked: !!a.loan_details,openingBalance:Number(a.opening_balance??0),
         balance: parseFloat(a.balance || "0"),
         color: a.color || "#4895EF",
         trackBalance: true, // Not tracked in backend
@@ -628,11 +649,12 @@ export function AccountsScreen() {
   const saveAccount = async (form: FormState) => {
     try {
       if (modal === "edit" && editTarget) {
-        // Update name/type/color only — never touch the DB balance during an edit.
-        // Writing the live balance back would cause double-counting because
-        // getAccountsWithBalances() adds transaction deltas on top of the stored balance.
+        // An explicit opening balance correction is not the computed running balance.
+        const changedOpening=form.openingBalance!==""&&Number(form.openingBalance)!==editTarget.openingBalance;
+        if(changedOpening&&!window.confirm("Correct the opening balance? This recalculates the account across its recorded history without adding income."))return;
         await accountsAPI.update(editTarget.id, {
           name: form.name,
+          ...(changedOpening?{balance:Number(form.openingBalance)}:{}),
           type: isLegacyDigitalAccount(form.type)?editTarget.type:form.type,
           bank_name: form.bankName.trim()||null,
           payment_modes: form.paymentModes,
@@ -763,7 +785,7 @@ export function AccountsScreen() {
       {/* ── Net Worth Banner ── */}
       <AccountBalanceBanner accounts={accounts} visible={showBal} onToggle={() => setShowBal(v => !v)} loading={isLoading} error={accountsError}/>
 
-      {(filter==="all"||filter==="loan")&&<LoanPanel accounts={accounts} visible={showBal} onChanged={fetchAccounts} openRequest={location.state?.loanAction==="repay"?"repay":undefined} refreshToken={loanRevision} onAddLoan={()=>{setInitialType("loan");setModal("add");}}/>}
+      {(filter==="all"||filter==="loan")&&<LoanPanel accounts={accounts} visible={showBal} onChanged={fetchAccounts} openRequest={location.state?.loanAction==="repay"?"repay":undefined} refreshToken={loanRevision} editRequest={location.state?.loanPaymentRequest?{loanId:location.state.loanId,request:location.state.loanPaymentRequest}:undefined} onAddLoan={()=>{setInitialType("loan");setModal("add");}}/>}
       {/* ── Account List ── */}
       <div className="px-4 space-y-2.5 pb-4">
         {isLoading && (
