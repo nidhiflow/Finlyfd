@@ -2,7 +2,7 @@ import { paymentKinds,paymentKindLabel,splitPayment,formTerms,termsPayload,type 
 import {LoanTermsFields} from "./LoanTermsFields";
 import { DateField } from "./CalendarPicker";
 import { isAllowedDate, parseDateKey } from "../services/calendarDates";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { LoanSummary } from "./LoanSummary";
 import { repaymentAmount, validateLoanRepayment } from "../services/loanBalances";
@@ -30,7 +30,8 @@ export function LoanPanel({accounts,visible,onChanged,openRequest,refreshToken,o
   useEffect(()=>{void load();},[refreshToken]);
   useEffect(()=>{if(openRequest)document.getElementById("loan-accounts")?.scrollIntoView({behavior:"smooth",block:"start"});},[openRequest]);
   const beginRepay=(loan:TrackedLoan,g?:PaymentGroup)=>{setEditing(g??null);setReopen(false);setKind(g?.kind==="settlement"?"manual":g?.kind??"");setFeePay(g?String(g.fees):"");setRepaying(loan);setPrincipalPay("");setInterestPay("");setFundingId("");setPayDate(today());setMethod("");setSettled(false);setRequestId(crypto.randomUUID());if(g){setPrincipalPay(String(g.principal));setInterestPay(String(g.interest));setPayDate(g.date);setFundingId(g.fundingId??"");setMethod((g.paymentMethod??"") as PaymentMethod|"");setHistory(loan.id);if(loan.status==="closed")setShowClosed(true);}};
-  useEffect(()=>{if(editRequest){const l=loans.find(x=>x.id===editRequest.loanId);const g=l?.payments?.find(x=>x.request===editRequest.request);if(l&&g)beginRepay(l,g);}},[loans,editRequest?.loanId,editRequest?.request]);
+  const openedEdit=useRef("");
+  useEffect(()=>{if(editRequest&&openedEdit.current!==editRequest.request){const l=loans.find(x=>x.id===editRequest.loanId);const g=l?.payments?.find(x=>x.request===editRequest.request);if(l&&g){openedEdit.current=editRequest.request;beginRepay(l,g);}}},[loans,editRequest?.loanId,editRequest?.request]);
   const principalAmount=repaymentAmount(principalPay),interestAmount=repaymentAmount(interestPay),feeAmount=repaymentAmount(feePay);
   const totalPayment=principalAmount===null||interestAmount===null||feeAmount===null?null:Math.round((principalAmount+interestAmount+feeAmount)*100)/100;
   const limit=(repaying?.outstanding??0)+(editing?.principal??0);

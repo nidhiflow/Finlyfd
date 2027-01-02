@@ -168,6 +168,7 @@ export function DashboardScreen() {
   
   const [recurringList, setRecurringList] = useState<any[]>([]);
   const [previousCash,setPreviousCash]=useState<CashFlowView|null>(null);
+  const [tipCash,setTipCash]=useState<CashFlowView|null>(null);
   const [cashSummary,setCashSummary]=useState<CashFlowView>(()=>cashFlowView({income:0,expense:0,savings:0,invested:0,withdrawn:0}));
   const loanFlow=cashSummary.loans;
   const [stats, setStats] = useState({ income: 0, expense: 0, balance: 0, savings: 0, invested:0,withdrawn:0,legacyAllocated:0 });
@@ -237,19 +238,25 @@ export function DashboardScreen() {
         : { month: monthStr };
 
       const previousMonth=new Date(year,monthIdx-1,1);const previousKey=toISODate(previousMonth).slice(0,7);
-      const [summaryData, scoreData, accountsData, txData, recurringData, currentLoans,previousSummary] = await Promise.all([
+      const todayKey=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+      const monthToDate=!useCustomRange&&monthStr===todayKey.slice(0,7);
+      const priorDay=Math.min(Number(todayKey.slice(-2)),new Date(previousMonth.getFullYear(),previousMonth.getMonth()+1,0).getDate());
+      const priorRange=monthToDate?{startDate:previousKey+"-01",endDate:previousKey+"-"+String(priorDay).padStart(2,"0")}:{month:previousKey};
+      const [summaryData, scoreData, accountsData, txData, recurringData, currentLoans,previousSummary,tipSummary] = await Promise.all([
         useCustomRange ? statsAPI.getSummary(dateParams) : statsAPI.getMonthlyBalance(monthStr),
         premium?statsAPI.getFinlyScore(dateParams).catch(()=>null):Promise.resolve(null),
         accountsAPI.getAll(),
         transactionsAPI.getAll(dateParams),
         transactionsAPI.getRecurring(),
         loansAPI.getAll().catch(()=>null),
-        useCustomRange?Promise.resolve(null):statsAPI.getSummary({month:previousKey}).catch(()=>null)
+        useCustomRange?Promise.resolve(null):statsAPI.getSummary(priorRange).catch(()=>null),
+        monthToDate?statsAPI.getSummary({startDate:monthStr+"-01",endDate:todayKey}).catch(()=>null):Promise.resolve(null)
       ]);
 
       if(version!==requestVersion.current||selectionRef.current!==(useCustomRange?"custom":monthStr))return;
       setMonthBalance(useCustomRange?null:summaryData as MonthlyBalance);
-      setPreviousCash(previousSummary?cashFlowView(previousSummary):null);
+      setPreviousCash(previousSummary&&(!monthToDate||tipSummary)?cashFlowView(previousSummary):null);
+      setTipCash(tipSummary?cashFlowView(tipSummary):null);
       setCashSummary(cashFlowView(summaryData,loanCashFlowFromEntries((txData||[]).map((t:any)=>({type:t.type,amount:Number(t.amount),original:t})))));
       setStats({
         income: summaryData?.income || 0,
@@ -367,7 +374,7 @@ export function DashboardScreen() {
             <h1 className="font-fraunces text-[var(--ink)] font-medium" style={{ fontSize: 26 }}>
               {getGreeting()}
             </h1>
-            {!summaryUnavailable&&<p className="text-xs text-[var(--ink-muted)] mt-1 leading-snug">{financialTip(user?.name??"",cashSummary,dateMode==="month"&&selectedMonth<toISODate(new Date()).slice(0,7)?previousCash:null,loanDetails?.find(l=>l.status!=="closed"&&l.outstanding>0)??null,dateMode==="month"?"month":"period")}</p>}
+            {!summaryUnavailable&&<p className="text-xs text-[var(--ink-muted)] mt-1 leading-snug">{financialTip(user?.name??"",tipCash??cashSummary,dateMode==="month"&&selectedMonth<=toISODate(new Date()).slice(0,7)?previousCash:null,loanDetails?.find(l=>l.status!=="closed"&&l.outstanding>0)??null,dateMode==="month"?(tipCash?"month to date":"month"):"period")}</p>}
           </div>
           <div className="flex gap-2.5 mt-0.5">
             <motion.button

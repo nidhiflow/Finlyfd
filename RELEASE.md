@@ -1,6 +1,6 @@
-# Finly 1.1.0 (release candidate 1)
+# Finly 1.1.0 (release candidate 2)
  
-- Dev: 1.1.0-rc.1. Production: 1.1.0 only after acceptance.
+- Dev: 1.1.0-rc.2. Production: 1.1.0 only after acceptance.
 - Payment types: EMI, prepayment, interest-only, fees, settlement; confirmed amounts are authoritative.
 - Loan schedules, floating rates, statement reconciliation and prepayment estimates.
 - Reconciliation: category cash flow, calendar, actual bank balance vs period balance.
