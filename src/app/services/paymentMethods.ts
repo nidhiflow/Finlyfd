@@ -31,3 +31,8 @@ export function accountPaymentMethodsForType(previousType:string, nextType:strin
   if(isLegacyDigitalAccount(previousType))return suggestedPaymentMethods(nextType);
   return suggestedPaymentMethods(nextType).filter(m=>selected.includes(m));
 }
+
+// A transaction has exactly one method; preserve it only if the new source supports it.
+export function paymentMethodForAccount(previous:PaymentMethod|"",type:string,configured?:PaymentMethod[]|null):PaymentMethod|"" {
+  return previous&&availablePaymentMethods(type,configured).includes(previous)?previous:"";
+}
